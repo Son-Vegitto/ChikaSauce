@@ -44,6 +44,8 @@ import kotlin.math.roundToInt
 /** A temporary close-up. The pager, scroll position and the user's own zoom never move. */
 private val LTR_TAGS = setOf("manhwa", "manhua", "webtoon", "webtoons", "comic", "comics", "western", "манхва", "маньхуа", "комикс", "комиксы")
 
+internal enum class BubbleZoomResult { MISS, DETECTED, OPENED }
+
 internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader: ViewGroup) : OnBackPressedCallback(false) {
 	private var animation: ValueAnimator? = null
 
@@ -63,6 +65,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 	private fun pages() = reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
 		.filter { it.isShown && it.isReady && it.getTag(R.id.tag_pdf_layer) == null }
 		.mapNotNull { it.visiblePage() }.toList()
+
+	fun hasPageAt(rawX: Float, rawY: Float) = pages().any { it.bounds.contains(rawX, rawY) }
 
 	private fun room(): RectF? {
 		val insets = ViewCompat.getRootWindowInsets(root)?.getInsets(
@@ -284,6 +288,17 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		}
 	}
 
+	private data class PanelStop(
+		val image: SubsamplingScaleImageView,
+		val center: PointF,
+		val targetScale: Float,
+	)
+
+	private data class PanelRestingState(
+		val scale: Float,
+		val center: PointF,
+	)
+
 	/** Camera stepping through ML-detected panels on the visible page(s). */
 	inner class PanelGuide(
 		private val dock: ViewGuidedReadingBinding,
@@ -294,23 +309,12 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private val rightToLeft: () -> Boolean,
 	) : ViewTreeObserver.OnPreDrawListener {
 
-		private data class Stop(
-			val image: SubsamplingScaleImageView,
-			val center: PointF,
-			val targetScale: Float,
-		)
-
-		private data class RestingState(
-			val scale: Float,
-			val center: PointF,
-		)
-
 		private val worker = Dispatchers.Default.limitedParallelism(1)
 		private var job: Job? = null
 		private var visible = emptyList<Page>()
-		private var stops = emptyList<Stop>()
-		private val restingStates = HashMap<SubsamplingScaleImageView, RestingState>()
-		private val originalStates = HashMap<SubsamplingScaleImageView, RestingState>()
+		private var stops = emptyList<PanelStop>()
+		private val restingStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
+		private val originalStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
 		private var index = 0
 		private var pendingMove = 0
 		private var entering = 0
@@ -433,18 +437,20 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				for (page in current) {
 					val image = page.image
 					val center = image.getCenter() ?: continue
-					originalStates.putIfAbsent(image, RestingState(page.imageScale, center))
-					val shownWidth = image.shownWidth.toFloat()
-					val shownHeight = image.shownHeight.toFloat()
+					originalStates.putIfAbsent(image, PanelRestingState(page.imageScale, center))
+					val rotated = image.orientation == SubsamplingScaleImageView.ORIENTATION_90 ||
+						image.orientation == SubsamplingScaleImageView.ORIENTATION_270
+					val shownWidth = (if (rotated) image.sHeight else image.sWidth).toFloat()
+					val shownHeight = (if (rotated) image.sWidth else image.sHeight).toFloat()
 					if (shownWidth <= 0f || shownHeight <= 0f) continue
 					val fitScale = minOf(image.width / shownWidth, image.height / shownHeight)
 					val fitCenter = PointF(image.sWidth / 2f, image.sHeight / 2f)
-					restingStates[image] = RestingState(fitScale, fitCenter)
+					restingStates[image] = PanelRestingState(fitScale, fitCenter)
 					image.setScaleAndCenter(fitScale, fitCenter)
 				}
 				delay(160)
 				val space = room() ?: return@launch
-				val result = ArrayList<Stop>()
+				val result = ArrayList<PanelStop>()
 				val rtl = rightToLeft()
 				val readingPages = pages()
 					.filter { it.image in images }
@@ -455,7 +461,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 					}
 					val image = page.image
 					val center = image.getCenter() ?: continue
-					restingStates[image] = RestingState(page.imageScale, center)
+					restingStates[image] = PanelRestingState(page.imageScale, center)
 					val patch = RectF(page.fullBounds)
 					val scale = minOf(2f, 1280f / patch.width(), 1280f / patch.height())
 					val width = ceil(patch.width() * scale).toInt()
@@ -483,7 +489,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 									space.height() * 0.9f / box.height(),
 								)
 							).coerceIn(image.minScale, image.maxScale)
-							result += Stop(image, sourceCenter, targetScale)
+							result += PanelStop(image, sourceCenter, targetScale)
 						}
 					} finally {
 						bitmap.recycle()
@@ -503,17 +509,17 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		}
 	}
 
-	suspend fun show(rawX: Float, rawY: Float, showAt: Long, size: Int): Boolean {
+	suspend fun show(rawX: Float, rawY: Float, showAt: Long, size: Int): BubbleZoomResult {
 		val pages = pages()
-		val page = pages.firstOrNull { it.bounds.contains(rawX, rawY) } ?: return false
+		val page = pages.firstOrNull { it.bounds.contains(rawX, rawY) } ?: return BubbleZoomResult.MISS
 		val center = page.image.getCenter()
 		// A webtoon balloon can straddle two image files. A two-page spread cannot.
 		val sources = if (page.image is WebtoonImageView) pages else listOf(page)
 		val viewport = RectF(page.bounds)
 		for (source in sources) viewport.union(source.bounds)
-		if (viewport.width() < 50) return false
+		if (viewport.width() < 50) return BubbleZoomResult.MISS
 		val density = root.resources.displayMetrics.density
-		val room = room() ?: return false
+		val room = room() ?: return BubbleZoomResult.MISS
 
 		var clipped = false
 		var hasInk = false
@@ -545,9 +551,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			val result = withContext(Dispatchers.Default) {
 				val x = ((rawX - patch.left) * scale).toInt()
 				val y = ((rawY - patch.top) * scale).toInt()
-				detector.find(x, y, wide, tapRadius) { box ->
-					bubbleZoomFactor(box.width / scale, box.height / scale, room.width(), room.height()) >= 1.1f
-				}
+				detector.find(x, y, wide, tapRadius)
 			}
 			clipped = detector.clipped
 			hasInk = detector.hasInk
@@ -576,7 +580,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			retryDetail -> sample(0.25f, 1240f)
 			hasInk -> sample(0.19f, 1240f)
 			else -> null
-		} ?: guided() ?: return false
+		} ?: guided() ?: return BubbleZoomResult.MISS
 		// Centre the retry on the balloon so a hold near one end can still
 		// include the other. Small, complete first hits already have room.
 		val box = found.bubble.bounds
@@ -591,8 +595,14 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		} else found
 		// Count detection time toward the hold. A slow result can open immediately.
 		delay(showAt - SystemClock.uptimeMillis())
-		return page.image.isShown && page.image.getCenter() == center && page.image.visiblePage() == page &&
-			enlarge(sources, target, page, center, room, size)
+		if (!page.image.isShown || page.image.getCenter() != center || page.image.visiblePage() != page) {
+			return BubbleZoomResult.DETECTED
+		}
+		return if (enlarge(sources, target, page, center, room, size)) {
+			BubbleZoomResult.OPENED
+		} else {
+			BubbleZoomResult.DETECTED
+		}
 	}
 
 	private class Target(val patch: RectF, val bubble: DetectedBubble, val scale: Float) {

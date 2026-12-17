@@ -107,13 +107,25 @@ class TapGridDispatcher(
 		if (!isDispatching || holding || dismissedBubble) {
 			return true
 		}
-		if (listener.onContentTap(event.rawX, event.rawY)) {
+		val rawX = event.rawX
+		val rawY = event.rawY
+		if (listener.onContentTap(rawX, rawY)) {
 			return true
 		}
-		val area = getArea(event.rawX, event.rawY) ?: return false
+		if (listener.onBubbleTap(rawX, rawY) {
+				dispatchTap(rawX, rawY)
+			}
+		) {
+			return true
+		}
+		return dispatchTap(rawX, rawY)
+	}
+
+	private fun dispatchTap(rawX: Float, rawY: Float): Boolean {
+		val area = getArea(rawX, rawY) ?: return false
 		val location = IntArray(2)
 		rootView.getLocationOnScreen(location)
-		val horizontalFraction = ((event.rawX - location[0]) / rootView.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+		val horizontalFraction = ((rawX - location[0]) / rootView.width.coerceAtLeast(1)).coerceIn(0f, 1f)
 		return listener.onGridTouch(area, horizontalFraction)
 	}
 
@@ -188,6 +200,9 @@ class TapGridDispatcher(
 		fun onBubbleHold(rawX: Float, rawY: Float, showAt: Long): Boolean
 
 		fun onBubbleCancel()
+
+		/** Claim a tap while checking for a speech bubble; [onMiss] preserves ordinary tap behavior. */
+		fun onBubbleTap(rawX: Float, rawY: Float, onMiss: () -> Unit): Boolean = false
 
 		/** A tap on something in the page itself, such as a link, which wins over the tap zones. */
 		fun onContentTap(rawX: Float, rawY: Float): Boolean = false

@@ -115,6 +115,7 @@ import org.koitharu.kotatsu.reader.ui.config.ReaderConfigSheet
 import org.koitharu.kotatsu.reader.ui.epub.EpubReaderFragment
 import org.koitharu.kotatsu.reader.ui.tts.ReaderTts
 import org.koitharu.kotatsu.reader.ui.tts.ReaderTtsService
+import org.koitharu.kotatsu.reader.ui.pager.BubbleZoomResult
 import org.koitharu.kotatsu.reader.ui.pager.PdfPageLayer
 import org.koitharu.kotatsu.reader.ui.pager.ReaderPage
 import org.koitharu.kotatsu.reader.ui.pager.ReaderUiState
@@ -694,18 +695,34 @@ class ReaderActivity :
         bubbleZoom = it
     }
 
+    override fun onBubbleTap(rawX: Float, rawY: Float, onMiss: () -> Unit): Boolean {
+        if (!canZoomSpeechBubble(rawX, rawY, allowPanelGuide = true)) return false
+        val zoom = zoomController()
+        if (!zoom.hasPageAt(rawX, rawY)) return false
+        bubbleJob = lifecycleScope.launch {
+            if (zoom.show(rawX, rawY, SystemClock.uptimeMillis(), settings.speechBubbleSize) == BubbleZoomResult.MISS) {
+                onMiss()
+            }
+        }
+        return true
+    }
+
     override fun onBubbleHold(rawX: Float, rawY: Float, showAt: Long): Boolean {
-        if (panelGuide != null || readerMode == null || readerManager.isEpub || !isReaderResumed() || !settings.isSpeechBubbleZoomEnabled) return false
-        if (pdfLayerAt(rawX, rawY) != null || viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true) return false
+        if (!canZoomSpeechBubble(rawX, rawY)) return false
         val zoom = zoomController()
         bubbleJob = lifecycleScope.launch {
-            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleSize)) {
+            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleSize) == BubbleZoomResult.OPENED) {
                 viewBinding.root.hapticFeedback(HapticEffect.LONG_PRESS)
             }
         }
         // A miss must not fall through to a tap zone or its long-press action.
         return true
     }
+
+    private fun canZoomSpeechBubble(rawX: Float, rawY: Float, allowPanelGuide: Boolean = false): Boolean =
+        (allowPanelGuide || panelGuide == null) && readerMode != null && !readerManager.isEpub && isReaderResumed() &&
+        settings.isSpeechBubbleZoomEnabled && pdfLayerAt(rawX, rawY) == null &&
+        viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() != true
 
     override fun onBubbleCancel() {
         dismissBubble()
