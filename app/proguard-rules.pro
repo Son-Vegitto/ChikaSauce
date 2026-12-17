@@ -77,6 +77,9 @@
     public <init>(...);
     public protected *;
 }
+# Injekt type keys are anonymous FullTypeReference subclasses; preserve their
+# generic superclass signatures so release builds can resolve the registered type.
+-keep class * extends uy.kohesive.injekt.api.FullTypeReference { *; }
 
 # RxJava (used by legacy extension API)
 -keep class rx.** { *; }
