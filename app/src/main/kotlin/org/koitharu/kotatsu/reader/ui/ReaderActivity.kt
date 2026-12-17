@@ -109,6 +109,7 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.reader.data.TapGridSettings
 import org.koitharu.kotatsu.reader.domain.TapGridArea
 import org.koitharu.kotatsu.reader.domain.UpscaleEffect
+import org.koitharu.kotatsu.reader.detection.MlPanelDetector
 import org.koitharu.kotatsu.reader.ui.upscale.UpscalePreviewDialog
 import org.koitharu.kotatsu.reader.ui.config.ReaderConfigSheet
 import org.koitharu.kotatsu.reader.ui.epub.EpubReaderFragment
@@ -172,6 +173,8 @@ class ReaderActivity :
     private var bubbleZoom: SpeechBubbleZoom? = null
     private var guide: SpeechBubbleZoom.Guide? = null
     private var bubbleJob: Job? = null
+    private var panelGuide: SpeechBubbleZoom.PanelGuide? = null
+    private var panelDetector: MlPanelDetector? = null
     private lateinit var controlDelegate: ReaderControlDelegate
     private var gestureInsets: Insets = Insets.NONE
     private var dockedToolbarHeight = 0
@@ -322,6 +325,9 @@ class ReaderActivity :
                 isSearchable = { readerManager.isEpub || PdfPages.isTextSupported && currentPdfFile() != null },
                 isUpscaleActive = { UpscaleEffect.activePages.value.isNotEmpty() },
                 isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                isPanelReadingAvailable = ::isPanelReadingAvailable,
+                isPanelReadingActive = { panelGuide != null },
+                onTogglePanelReading = ::togglePanelReading,
             ),
         )
         UpscaleEffect.activePages.map { it.isNotEmpty() }.distinctUntilChanged()
@@ -417,6 +423,7 @@ class ReaderActivity :
     override fun onPause() {
         touchHelper.cancelHold()
         guide?.overview()
+        panelGuide?.overview()
         dismissBubble(animate = false)
         super.onPause()
         viewModel.onPause()
@@ -430,6 +437,10 @@ class ReaderActivity :
     override fun onDestroy() {
         guide?.close()
         guide = null
+        panelGuide?.close()
+        panelGuide = null
+        panelDetector?.close()
+        panelDetector = null
         // Backgrounding the reader keeps speaking; leaving it does not. A rotation is neither.
         if (isFinishing) {
             tts.stop()
@@ -578,6 +589,17 @@ class ReaderActivity :
      * On EPUB/PDF pages it simply stays dormant without flipping the user's setting off.
      */
     private fun syncGuidedReading(resetMode: Boolean = false) {
+        if (panelGuide != null) {
+            if (isPanelReadingAvailable()) {
+                if (resetMode) panelGuide?.reset()
+                updateScrollTimerButton()
+                return
+            }
+            panelGuide?.close()
+            panelGuide = null
+            panelDetector?.close()
+            panelDetector = null
+        }
         val mode = readerMode
         val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
         val active = settings.isGuidedReadingEnabled && !readerManager.isEpub && mode != null && mode != ReaderMode.WEBTOON && !isPdf
@@ -606,6 +628,47 @@ class ReaderActivity :
         updateScrollTimerButton()
     }
 
+    private fun isPanelReadingAvailable(): Boolean {
+        val mode = readerMode
+        val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
+        return mode != null && mode != ReaderMode.WEBTOON && !readerManager.isEpub && !isPdf
+    }
+
+    private fun togglePanelReading() {
+        if (panelGuide != null) {
+            panelGuide?.close()
+            panelGuide = null
+            panelDetector?.close()
+            panelDetector = null
+            syncGuidedReading()
+            invalidateOptionsMenu()
+            return
+        }
+        if (!isPanelReadingAvailable()) return
+        val detector = MlPanelDetector.tryCreate(this)
+        if (detector == null) {
+            Snackbar.make(viewBinding.container, R.string.panel_reading_failed, Snackbar.LENGTH_LONG).show()
+            invalidateOptionsMenu()
+            return
+        }
+        guide?.close()
+        guide = null
+        dismissBubble(animate = false)
+        panelDetector = detector
+        panelGuide = zoomController().PanelGuide(
+            dock = viewBinding.guidedReading,
+            scope = lifecycleScope,
+            detector = detector,
+            turn = { delta -> readerManager.currentReader?.switchPageBy(delta) },
+            onStep = {
+                scrollTimer.setActive(false)
+                viewBinding.timerControl.hide()
+            },
+            rightToLeft = { readerMode == ReaderMode.REVERSED },
+        )
+        invalidateOptionsMenu()
+    }
+
     private fun onLoadingStateChanged(value: Pair<Boolean, Boolean>) {
         val (isLoading, hasPages) = value
         val showLoadingLayout = isLoading && !hasPages
@@ -632,7 +695,7 @@ class ReaderActivity :
     }
 
     override fun onBubbleHold(rawX: Float, rawY: Float, showAt: Long): Boolean {
-        if (readerMode == null || readerManager.isEpub || !isReaderResumed() || !settings.isSpeechBubbleZoomEnabled) return false
+        if (panelGuide != null || readerMode == null || readerManager.isEpub || !isReaderResumed() || !settings.isSpeechBubbleZoomEnabled) return false
         if (pdfLayerAt(rawX, rawY) != null || viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true) return false
         val zoom = zoomController()
         bubbleJob = lifecycleScope.launch {
@@ -1078,6 +1141,10 @@ class ReaderActivity :
     }
 
     override fun switchPageBy(delta: Int) {
+        panelGuide?.let {
+            it.step(delta)
+            return
+        }
         readerManager.currentReader?.switchPageBy(delta)
     }
 

@@ -32,8 +32,10 @@ import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.prefs.ReaderMode
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.hapticFeedback
+import org.koitharu.kotatsu.core.util.ext.setContentDescriptionAndTooltip
 import org.koitharu.kotatsu.databinding.ViewGuidedReadingBinding
 import org.koitharu.kotatsu.parsers.model.MangaTag
+import org.koitharu.kotatsu.reader.detection.PanelSource
 import org.koitharu.kotatsu.reader.ui.pager.webtoon.WebtoonImageView
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -282,6 +284,225 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		}
 	}
 
+	/** Camera stepping through ML-detected panels on the visible page(s). */
+	inner class PanelGuide(
+		private val dock: ViewGuidedReadingBinding,
+		private val scope: CoroutineScope,
+		private val detector: PanelSource,
+		private val turn: (Int) -> Unit,
+		private val onStep: () -> Unit = {},
+		private val rightToLeft: () -> Boolean,
+	) : ViewTreeObserver.OnPreDrawListener {
+
+		private data class Stop(
+			val image: SubsamplingScaleImageView,
+			val center: PointF,
+			val targetScale: Float,
+		)
+
+		private data class RestingState(
+			val scale: Float,
+			val center: PointF,
+		)
+
+		private val worker = Dispatchers.Default.limitedParallelism(1)
+		private var job: Job? = null
+		private var visible = emptyList<Page>()
+		private var stops = emptyList<Stop>()
+		private val restingStates = HashMap<SubsamplingScaleImageView, RestingState>()
+		private val originalStates = HashMap<SubsamplingScaleImageView, RestingState>()
+		private var index = 0
+		private var pendingMove = 0
+		private var entering = 0
+		private var enteredAt = 0L
+
+		init {
+			dock.position.setOnLongClickListener {
+				it.hapticFeedback(HapticEffect.BUBBLE_POP)
+				overview()
+				true
+			}
+			dock.previous.setOnClickListener {
+				it.hapticFeedback(HapticEffect.BUBBLE_POP)
+				move(-1)
+			}
+			dock.next.setOnClickListener {
+				it.hapticFeedback(HapticEffect.BUBBLE_POP)
+				move(1)
+			}
+			dock.previous.setContentDescriptionAndTooltip(R.string.panel_previous)
+			dock.next.setContentDescriptionAndTooltip(R.string.panel_next)
+			root.viewTreeObserver.addOnPreDrawListener(this)
+			dock.root.isVisible = true
+			updatePositionButton(scanning = true)
+		}
+
+		fun close() {
+			root.viewTreeObserver.removeOnPreDrawListener(this)
+			job?.cancel()
+			pendingMove = 0
+			restoreOriginalState()
+			dock.root.isVisible = false
+			dock.previous.setOnClickListener(null)
+			dock.next.setOnClickListener(null)
+			dock.position.setOnLongClickListener(null)
+		}
+
+		fun overview() {
+			index = 0
+			restoreOverview()
+			updatePositionButton(scanning = false)
+		}
+
+		fun reset() {
+			job?.cancel()
+			visible = emptyList()
+			stops = emptyList()
+			restoreOverview()
+			restingStates.clear()
+			pendingMove = 0
+			index = 0
+			root.invalidate()
+		}
+
+		fun step(delta: Int) = move(delta)
+
+		private fun restoreOverview() {
+			restingStates.forEach { (image, resting) ->
+				if (image.isReady && image.isShown) {
+					image.animateScaleAndCenter(resting.scale, resting.center)?.start()
+				}
+			}
+		}
+
+		private fun restoreOriginalState() {
+			originalStates.forEach { (image, resting) ->
+				if (image.isReady && image.isShown) {
+					image.animateScaleAndCenter(resting.scale, resting.center)?.start()
+				}
+			}
+		}
+
+		private fun updatePositionButton(scanning: Boolean = job?.isActive == true) {
+			dock.position.text = root.resources.getString(
+				R.string.guided_position,
+				if (index in 1..stops.size) index.toString() else "–",
+				if (scanning) "–" else stops.size.toString(),
+			)
+			dock.position.alpha = if (scanning) 0.55f else 1f
+		}
+
+		private fun move(delta: Int) {
+			onStep()
+			if (job?.isActive == true || visible.isEmpty()) {
+				pendingMove = delta
+				return
+			}
+			pendingMove = 0
+			val next = index + delta
+			if (next == 0) return overview()
+			if (next !in 1..stops.size) {
+				overview()
+				entering = delta
+				enteredAt = SystemClock.uptimeMillis()
+				turn(delta)
+				return
+			}
+			val stop = stops[next - 1]
+			if (!stop.image.isReady || !stop.image.isShown) return
+			stop.image.animateScaleAndCenter(stop.targetScale, stop.center)
+				?.withDuration(320)
+				?.start()
+			index = next
+			updatePositionButton(scanning = false)
+		}
+
+		override fun onPreDraw(): Boolean {
+			val current = pages()
+			if (current.map { it.image } == visible.map { it.image }) {
+				return true
+			}
+			visible = current
+			job?.cancel()
+			pendingMove = 0
+			stops = emptyList()
+			restingStates.clear()
+			updatePositionButton(scanning = true)
+			job = scope.launch {
+				val images = current.mapTo(HashSet()) { it.image }
+				for (page in current) {
+					val image = page.image
+					val center = image.getCenter() ?: continue
+					originalStates.putIfAbsent(image, RestingState(page.imageScale, center))
+					val shownWidth = image.shownWidth.toFloat()
+					val shownHeight = image.shownHeight.toFloat()
+					if (shownWidth <= 0f || shownHeight <= 0f) continue
+					val fitScale = minOf(image.width / shownWidth, image.height / shownHeight)
+					val fitCenter = PointF(image.sWidth / 2f, image.sHeight / 2f)
+					restingStates[image] = RestingState(fitScale, fitCenter)
+					image.setScaleAndCenter(fitScale, fitCenter)
+				}
+				delay(160)
+				val space = room() ?: return@launch
+				val result = ArrayList<Stop>()
+				val rtl = rightToLeft()
+				val readingPages = pages()
+					.filter { it.image in images }
+					.sortedBy { if (rtl) -it.bounds.centerX() else it.bounds.centerX() }
+				for (page in readingPages) {
+					if (page.bounds != page.fullBounds || page.bounds.width() < 50f || page.bounds.height() < 30f) {
+						continue
+					}
+					val image = page.image
+					val center = image.getCenter() ?: continue
+					restingStates[image] = RestingState(page.imageScale, center)
+					val patch = RectF(page.fullBounds)
+					val scale = minOf(2f, 1280f / patch.width(), 1280f / patch.height())
+					val width = ceil(patch.width() * scale).toInt()
+					val height = ceil(patch.height() * scale).toInt()
+					val pixels = listOf(page).sample(patch, scale, width, height) ?: continue
+					val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+					try {
+						bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+						val panels = withContext(worker) { detector.detect(bitmap, rtl) }
+						for (panel in panels) {
+							val box = RectF(
+								patch.left + panel.left * patch.width(),
+								patch.top + panel.top * patch.height(),
+								patch.left + panel.right * patch.width(),
+								patch.top + panel.bottom * patch.height(),
+							)
+							if (box.width() < 8f || box.height() < 8f) continue
+							val sourceCenter = image.viewToSourceCoord(
+								(box.centerX() - page.left) / page.scale,
+								(box.centerY() - page.top) / page.scale,
+							) ?: continue
+							val targetScale = (
+								page.imageScale * minOf(
+									space.width() * 0.9f / box.width(),
+									space.height() * 0.9f / box.height(),
+								)
+							).coerceIn(image.minScale, image.maxScale)
+							result += Stop(image, sourceCenter, targetScale)
+						}
+					} finally {
+						bitmap.recycle()
+					}
+				}
+				stops = result
+				job = null
+				val queued = pendingMove
+				val enterAtEnd = entering < 0 && SystemClock.uptimeMillis() - enteredAt < 3000 && stops.isNotEmpty()
+				pendingMove = 0
+				entering = 0
+				index = if (enterAtEnd) stops.size + 1 else 0
+				updatePositionButton(scanning = false)
+				if (queued != 0) move(queued)
+			}
+			return true
+		}
+	}
+
 	suspend fun show(rawX: Float, rawY: Float, showAt: Long, size: Int): Boolean {
 		val pages = pages()
 		val page = pages.firstOrNull { it.bounds.contains(rawX, rawY) } ?: return false
@@ -494,7 +715,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 	}
 
 	private data class Page(
-		val image: SubsamplingScaleImageView, val bounds: RectF, val left: Int, val top: Int, val scale: Float,
+		val image: SubsamplingScaleImageView, val bounds: RectF, val fullBounds: RectF,
+		val left: Int, val top: Int, val scale: Float,
 		val imageScale: Float = image.scale,
 	)
 
@@ -512,12 +734,13 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			orientation == SubsamplingScaleImageView.ORIENTATION_270
 		val left = location[0] + origin.x * factor
 		val top = location[1] + origin.y * factor
-		val bounds = RectF(
+		val fullBounds = RectF(
 			left, top, left + scale * factor * (if (rotated) sHeight else sWidth),
 			top + scale * factor * (if (rotated) sWidth else sHeight),
 		)
+		val bounds = RectF(fullBounds)
 		if (!bounds.intersect(RectF(visible))) return null
-		return Page(this, bounds, location[0], location[1], factor)
+		return Page(this, bounds, fullBounds, location[0], location[1], factor)
 	}
 
 	private fun List<Page>.draw(canvas: Canvas, crop: RectF, zoom: Float, unfiltered: Boolean = false) {

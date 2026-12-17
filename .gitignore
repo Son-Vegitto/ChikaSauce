@@ -26,6 +26,8 @@ CLAUDE.md
 *.txt
 !CMakeLists.txt
 !/fastlane/**/*.txt
+!/THIRD_PARTY_LICENSES/
+!/THIRD_PARTY_LICENSES/*.txt
 
 # Signing keystores
 *.jks

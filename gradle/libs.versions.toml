@@ -32,6 +32,7 @@ moshi = "1.15.2"
 okhttp = "5.5.0"
 okio = "3.18.2"
 preference = "1.2.1"
+tensorflowLite = "2.16.1"
 # Mihon's fork preserves app.cash.quickjs while rebuilding native code for 16 KB pages.
 quickJs = "547f5b1597"
 playServicesAuth = "22.0.0"
@@ -111,6 +112,7 @@ kotlinx-serialization-json-okio = { module = "org.jetbrains.kotlinx:kotlinx-seri
 kotlinx-serialization-protobuf = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version.ref = "serialization" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
+tensorflow-lite = { module = "org.tensorflow:tensorflow-lite", version.ref = "tensorflowLite" }
 xmlutil-core = { module = "io.github.pdvrieze.xmlutil:core-android", version.ref = "xmlutil" }
 xmlutil-serialization = { module = "io.github.pdvrieze.xmlutil:serialization", version.ref = "xmlutil" }
 lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }

@@ -1060,6 +1060,10 @@
     <string name="guided_next">Next bubble or page</string>
     <string name="guided_position">%1$s/%2$s</string>
     <string name="guided_overview">Full page</string>
+    <string name="panel_reading">Panel-by-panel reading</string>
+    <string name="panel_reading_failed">On-device panel detection could not be started</string>
+    <string name="panel_previous">Previous panel or page</string>
+    <string name="panel_next">Next panel or page</string>
     <string name="speech_bubble_size">Bubble size</string>
     <string name="bubble_size_small">Small</string>
     <string name="bubble_size_large">Large</string>

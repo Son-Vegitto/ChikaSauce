@@ -45,6 +45,7 @@ android {
 		}
 	}
 	androidResources {
+		noCompress += ['tflite']
 		// https://issuetracker.google.com/issues/408030127
 		generateLocaleConfig = false
 		localeFilters += [
@@ -290,6 +291,7 @@ dependencies {
 	implementation libs.coil.svg
 	implementation libs.avif.decoder
 	implementation libs.ssiv
+	implementation libs.tensorflow.lite
 	implementation libs.disk.lru.cache
 	implementation libs.markwon
 	implementation libs.kizzyrpc
