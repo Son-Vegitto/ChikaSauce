@@ -5,10 +5,11 @@
 		<item>@string/light</item>
 		<item>@string/dark</item>
 	</string-array>
-	<string-array name="speech_bubble_sizes" translatable="false">
-		<item>@string/bubble_size_small</item>
-		<item>@string/ui_scale_default</item>
-		<item>@string/bubble_size_large</item>
+	<string-array name="speech_bubble_zoom_levels" translatable="false">
+		<item>@string/bubble_zoom_level_1_5x</item>
+		<item>@string/bubble_zoom_level_2x</item>
+		<item>@string/bubble_zoom_level_3x</item>
+		<item>@string/bubble_zoom_level_full_width</item>
 	</string-array>
 	<string-array name="zoom_modes" translatable="false">
 		<item>@string/zoom_mode_fit_center</item>

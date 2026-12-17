@@ -131,7 +131,9 @@ class MlPanelDetector private constructor(
         return out
     }
 
-    fun close() = runCatching { interpreter.close() }
+    fun close() = synchronized(lock) {
+        runCatching { interpreter.close() }
+    }
 
     companion object {
         private const val TAG = "MlPanelDetector"

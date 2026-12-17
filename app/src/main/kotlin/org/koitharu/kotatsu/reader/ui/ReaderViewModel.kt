@@ -213,6 +213,15 @@ class ReaderViewModel @Inject constructor(
     val isWebtoonZoomEnabled = observeIsWebtoonZoomEnabled()
         .stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Lazily, false)
 
+    val isManualZoomGestureEnabled = settings.observeAsFlow(
+        key = AppSettings.KEY_READER_MANUAL_ZOOM,
+        valueProducer = { isManualReaderZoomEnabled },
+    ).stateIn(
+        viewModelScope + Dispatchers.Default,
+        SharingStarted.Lazily,
+        settings.isManualReaderZoomEnabled,
+    )
+
     val defaultWebtoonZoomOut = observeIsWebtoonZoomEnabled().flatMapLatest {
         if (it) {
             observeWebtoonZoomOut()

@@ -118,8 +118,10 @@ private fun ReaderScreen(
 	var zoomMode by rememberStringPref(AppSettings.KEY_ZOOM_MODE, ZoomMode.FIT_CENTER.name)
 	var readerZoomButtons by rememberBooleanPref(AppSettings.KEY_READER_ZOOM_BUTTONS, false)
 	var doubleTapFill by rememberBooleanPref(AppSettings.KEY_READER_DOUBLE_TAP_FILL, false)
+	var manualReaderZoom by rememberBooleanPref(AppSettings.KEY_READER_MANUAL_ZOOM, true)
+	var panelTapStepping by rememberBooleanPref(AppSettings.KEY_PANEL_TAP_STEPPING, true)
 	var bubbleZoom by rememberBooleanPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM, true)
-	var bubbleSize by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_SIZE, 1)
+	var bubbleZoomLevel by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1)
 	val guidedReading by rememberBooleanPref(AppSettings.KEY_GUIDED_READING, false)
 	var webtoonZoom by rememberBooleanPref(AppSettings.KEY_WEBTOON_ZOOM, true)
 	var webtoonZoomOut by rememberIntPref(AppSettings.KEY_WEBTOON_ZOOM_OUT, 0)
@@ -232,6 +234,16 @@ private fun ReaderScreen(
 					)
 				}
 				item { pos ->
+					SwitchSettingsItem(
+						title = stringResource(R.string.reader_manual_zoom),
+						subtitle = stringResource(R.string.reader_manual_zoom_summary),
+						checked = manualReaderZoom,
+						onCheckedChange = { manualReaderZoom = it },
+						icon = R.drawable.ic_pinch,
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
 					SegmentedSettingsItem(
 						title = stringResource(R.string.double_tap_zoom),
 						subtitle = stringResource(R.string.double_tap_zoom_summary),
@@ -301,6 +313,16 @@ private fun ReaderScreen(
 			SettingsGroup {
 				item { pos ->
 					SwitchSettingsItem(
+						title = stringResource(R.string.panel_tap_stepping),
+						subtitle = stringResource(R.string.panel_tap_stepping_summary),
+						checked = panelTapStepping,
+						onCheckedChange = { panelTapStepping = it },
+						icon = R.drawable.ic_move_horizontal,
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
 						title = stringResource(R.string.speech_bubble_zoom),
 						subtitle = stringResource(R.string.bubble_zoom_summary),
 						checked = bubbleZoom,
@@ -310,15 +332,15 @@ private fun ReaderScreen(
 					)
 				}
 				item { pos ->
-					val sizes = stringArrayResource(R.array.speech_bubble_sizes)
+					val levels = stringArrayResource(R.array.speech_bubble_zoom_levels)
 					SliderSettingsItem(
 						title = stringResource(R.string.speech_bubble_size),
-						value = bubbleSize.coerceIn(sizes.indices),
+						value = bubbleZoomLevel.coerceIn(levels.indices),
 						valueFrom = 0,
-						valueTo = sizes.lastIndex,
+						valueTo = levels.lastIndex,
 						stepSize = 1,
-						valueLabel = { sizes[it] },
-						onValueChange = { bubbleSize = it },
+						valueLabel = { levels[it] },
+						onValueChange = { bubbleZoomLevel = it },
 						icon = R.drawable.ic_zoom_out_map,
 						shape = pos.shape,
 						enabled = bubbleZoom || guidedReading,

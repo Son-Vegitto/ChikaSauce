@@ -49,8 +49,10 @@ import androidx.window.layout.WindowInfoTracker
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.R as materialR
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -108,6 +110,7 @@ import org.koitharu.kotatsu.local.data.isEpub
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.reader.data.TapGridSettings
 import org.koitharu.kotatsu.reader.domain.TapGridArea
+import org.koitharu.kotatsu.reader.domain.panelStepDelta
 import org.koitharu.kotatsu.reader.domain.UpscaleEffect
 import org.koitharu.kotatsu.reader.detection.MlPanelDetector
 import org.koitharu.kotatsu.reader.ui.upscale.UpscalePreviewDialog
@@ -174,8 +177,10 @@ class ReaderActivity :
     private var bubbleZoom: SpeechBubbleZoom? = null
     private var guide: SpeechBubbleZoom.Guide? = null
     private var bubbleJob: Job? = null
+    private var isBubbleDismissTouch = false
     private var panelGuide: SpeechBubbleZoom.PanelGuide? = null
     private var panelDetector: MlPanelDetector? = null
+    private var panelDetectorLoadJob: Job? = null
     private lateinit var controlDelegate: ReaderControlDelegate
     private var gestureInsets: Insets = Insets.NONE
     private var dockedToolbarHeight = 0
@@ -440,8 +445,7 @@ class ReaderActivity :
         guide = null
         panelGuide?.close()
         panelGuide = null
-        panelDetector?.close()
-        panelDetector = null
+        closePanelDetector()
         // Backgrounding the reader keeps speaking; leaving it does not. A rotation is neither.
         if (isFinishing) {
             tts.stop()
@@ -598,8 +602,7 @@ class ReaderActivity :
             }
             panelGuide?.close()
             panelGuide = null
-            panelDetector?.close()
-            panelDetector = null
+            closePanelDetector()
         }
         val mode = readerMode
         val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
@@ -611,7 +614,7 @@ class ReaderActivity :
                 guide = zoomController().Guide(
                     viewBinding.guidedReading,
                     lifecycleScope,
-                    { settings.speechBubbleSize },
+                    { settings.speechBubbleZoomLevel },
                     ::switchPageBy,
                     onStep = {
                         scrollTimer.setActive(false)
@@ -639,35 +642,57 @@ class ReaderActivity :
         if (panelGuide != null) {
             panelGuide?.close()
             panelGuide = null
-            panelDetector?.close()
-            panelDetector = null
+            closePanelDetector()
             syncGuidedReading()
             invalidateOptionsMenu()
             return
         }
+        if (panelDetectorLoadJob?.isActive == true) return
         if (!isPanelReadingAvailable()) return
-        val detector = MlPanelDetector.tryCreate(this)
-        if (detector == null) {
-            Snackbar.make(viewBinding.container, R.string.panel_reading_failed, Snackbar.LENGTH_LONG).show()
-            invalidateOptionsMenu()
-            return
+        panelDetectorLoadJob = lifecycleScope.launch {
+            var detector: MlPanelDetector? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    detector = MlPanelDetector.tryCreate(this@ReaderActivity)
+                }
+                val loadedDetector = detector
+                if (loadedDetector == null) {
+                    Snackbar.make(viewBinding.container, R.string.panel_reading_failed, Snackbar.LENGTH_LONG).show()
+                    return@launch
+                }
+                if (!isPanelReadingAvailable()) return@launch
+                guide?.close()
+                guide = null
+                dismissBubble(animate = false)
+                val panelReading = zoomController().PanelGuide(
+                    dock = viewBinding.guidedReading,
+                    scope = lifecycleScope,
+                    detector = loadedDetector,
+                    turn = { delta -> readerManager.currentReader?.switchPageBy(delta) },
+                    onStep = {
+                        scrollTimer.setActive(false)
+                        viewBinding.timerControl.hide()
+                    },
+                    rightToLeft = { readerMode == ReaderMode.REVERSED },
+                    verticalReading = { readerMode == ReaderMode.VERTICAL },
+                )
+                panelDetector = loadedDetector
+                detector = null
+                panelGuide = panelReading
+            } finally {
+                detector?.close()
+                panelDetectorLoadJob = null
+                invalidateOptionsMenu()
+            }
         }
-        guide?.close()
-        guide = null
-        dismissBubble(animate = false)
-        panelDetector = detector
-        panelGuide = zoomController().PanelGuide(
-            dock = viewBinding.guidedReading,
-            scope = lifecycleScope,
-            detector = detector,
-            turn = { delta -> readerManager.currentReader?.switchPageBy(delta) },
-            onStep = {
-                scrollTimer.setActive(false)
-                viewBinding.timerControl.hide()
-            },
-            rightToLeft = { readerMode == ReaderMode.REVERSED },
-        )
-        invalidateOptionsMenu()
+    }
+
+    private fun closePanelDetector() {
+        val detector = panelDetector ?: return
+        panelDetector = null
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            detector.close()
+        }
     }
 
     private fun onLoadingStateChanged(value: Pair<Boolean, Boolean>) {
@@ -700,7 +725,7 @@ class ReaderActivity :
         val zoom = zoomController()
         if (!zoom.hasPageAt(rawX, rawY)) return false
         bubbleJob = lifecycleScope.launch {
-            if (zoom.show(rawX, rawY, SystemClock.uptimeMillis(), settings.speechBubbleSize) == BubbleZoomResult.MISS) {
+            if (zoom.show(rawX, rawY, SystemClock.uptimeMillis(), settings.speechBubbleZoomLevel) == BubbleZoomResult.MISS) {
                 onMiss()
             }
         }
@@ -711,7 +736,7 @@ class ReaderActivity :
         if (!canZoomSpeechBubble(rawX, rawY)) return false
         val zoom = zoomController()
         bubbleJob = lifecycleScope.launch {
-            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleSize) == BubbleZoomResult.OPENED) {
+            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleZoomLevel) == BubbleZoomResult.OPENED) {
                 viewBinding.root.hapticFeedback(HapticEffect.LONG_PRESS)
             }
         }
@@ -736,6 +761,10 @@ class ReaderActivity :
 
     override fun onGridTouch(area: TapGridArea, horizontalFraction: Float): Boolean {
         if (!isReaderResumed()) return false
+        if (area == TapGridArea.CENTER) {
+            toggleUiVisibility()
+            return true
+        }
         return if (readerManager.isEpub) {
             if (settings.isEpubPagedTapGesturesEnabled && settings.epubReadingMode != EPUB_MODE_SCROLL) {
                 // RTL pages advance leftwards, so the side zones swap.
@@ -750,7 +779,22 @@ class ReaderActivity :
             }
             true
         } else {
-            controlDelegate.onGridTouch(area)
+            val panel = panelGuide
+            if (panel == null) {
+                controlDelegate.onGridTouch(area)
+            } else if (!settings.isPanelTapSteppingEnabled) {
+                controlDelegate.onGridTouch(area) { delta ->
+                    readerManager.currentReader?.switchPageBy(delta)
+                }
+            } else {
+                val delta = area.panelStepDelta(readerMode == ReaderMode.REVERSED)
+                if (delta == null) {
+                    controlDelegate.onGridTouch(area)
+                } else {
+                    panel.step(delta)
+                    true
+                }
+            }
         }
     }
 
@@ -795,9 +839,20 @@ class ReaderActivity :
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isBubbleDismissTouch) {
+            touchHelper.dispatchTouchEvent(ev, bubbleZoom?.isEnabled == true)
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                isBubbleDismissTouch = false
+            }
+            return true
+        }
         if (viewModel.isEyeReminderVisible.value) return super.dispatchTouchEvent(ev)
         if (dispatchPdfHandleDrag(ev)) return true
         val held = touchHelper.dispatchTouchEvent(ev, bubbleZoom?.isEnabled == true)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && held) {
+            isBubbleDismissTouch = true
+            return true
+        }
         if (!viewBinding.timerControl.hasGlobalPoint(ev.rawX.toInt(), ev.rawY.toInt())) {
             scrollTimer.onTouchEvent(ev)
         }

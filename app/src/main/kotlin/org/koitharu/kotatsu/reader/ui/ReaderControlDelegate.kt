@@ -20,12 +20,12 @@ class ReaderControlDelegate(
 
 	private var minScrollDelta = resources.getDimensionPixelSize(R.dimen.reader_scroll_delta_min)
 
-	fun onGridTouch(area: TapGridArea): Boolean {
+	fun onGridTouch(area: TapGridArea, onPageAction: ((Int) -> Unit)? = null): Boolean {
 		val action = tapGridSettings.getTapAction(
 			area = area,
 			isLongTap = false,
 		) ?: return false
-		processAction(action)
+		processAction(action, onPageAction)
 		return true
 	}
 
@@ -87,10 +87,10 @@ class ReaderControlDelegate(
 			&& settings.isReaderVolumeButtonsEnabled
 	}
 
-	private fun processAction(action: TapAction) {
+	private fun processAction(action: TapAction, onPageAction: ((Int) -> Unit)? = null) {
 		when (action) {
-			TapAction.PAGE_NEXT -> listener.switchPageBy(1)
-			TapAction.PAGE_PREV -> listener.switchPageBy(-1)
+			TapAction.PAGE_NEXT -> if (onPageAction == null) listener.switchPageBy(1) else onPageAction(1)
+			TapAction.PAGE_PREV -> if (onPageAction == null) listener.switchPageBy(-1) else onPageAction(-1)
 			TapAction.CHAPTER_NEXT -> listener.switchChapterBy(1)
 			TapAction.CHAPTER_PREV -> listener.switchChapterBy(-1)
 			TapAction.TOGGLE_UI -> listener.toggleUiVisibility()

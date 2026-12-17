@@ -268,6 +268,9 @@ open class PageHolder(
 			binding.ssiv.width / binding.ssiv.shownWidth.toFloat(),
 			binding.ssiv.height / binding.ssiv.shownHeight.toFloat(),
 		)
+		binding.ssiv.isZoomEnabled = settings.isManualZoomEnabled
+		binding.ssiv.isQuickScaleEnabled = settings.isManualZoomEnabled
+		binding.ssiv.isPanEnabled = settings.isManualZoomEnabled
 		binding.ssiv.applyDoubleTapZoom()
 		binding.ssiv.colorFilter = settings.colorFilter?.toColorFilter()
 		when (settings.zoomMode) {

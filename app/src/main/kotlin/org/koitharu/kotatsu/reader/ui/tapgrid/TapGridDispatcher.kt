@@ -24,6 +24,7 @@ class TapGridDispatcher(
 	private var downY = 0f
 	private var draggingBubble = false
 	private var dismissedBubble = false
+	private var dismissingBubble = false
 
 	init {
 		detector.setIsLongpressEnabled(true)
@@ -38,6 +39,7 @@ class TapGridDispatcher(
 				// A tap just closes the previous bubble. A hold can still open another.
 				dismissedBubble = bubbleVisible
 				isDispatching = listener.onProcessTouch(event.rawX.toInt(), event.rawY.toInt())
+				dismissingBubble = bubbleVisible && isDispatching
 			}
 			MotionEvent.ACTION_MOVE -> if (holding && bubbleVisible) {
 				// GestureDetector stops reporting scrolls after Android's long press.
@@ -61,12 +63,17 @@ class TapGridDispatcher(
 					cancel.action = MotionEvent.ACTION_CANCEL
 					detector.onTouchEvent(cancel)
 					cancel.recycle()
+					dismissingBubble = false
 					return true
 				}
 			}
 		}
 		detector.onTouchEvent(event)
-		return false
+		val consumed = dismissingBubble
+		if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+			dismissingBubble = false
+		}
+		return consumed
 	}
 
 	override fun onDown(e: MotionEvent): Boolean {

@@ -64,6 +64,9 @@ class DoublePageHolder(
 				width / sWidth.toFloat(),
 				height / sHeight.toFloat(),
 			)
+			isZoomEnabled = settings.isManualZoomEnabled
+			isQuickScaleEnabled = settings.isManualZoomEnabled
+			isPanEnabled = settings.isManualZoomEnabled
 			applyDoubleTapZoom()
 			binding.ssiv.colorFilter = settings.colorFilter?.toColorFilter()
 			minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE

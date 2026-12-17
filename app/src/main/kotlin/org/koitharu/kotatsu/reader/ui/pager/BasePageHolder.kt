@@ -130,6 +130,7 @@ abstract class BasePageHolder<B : ViewBinding>(
 			pdfLayer?.unbind()
 		}
 		boundData = data
+		ssiv.setTag(R.id.tag_reader_page_identity, Triple(data.chapterId, data.id, data.isSecondHalf))
 		viewModel.splitSide = splitSide(data)
 		viewModel.onBind(data.toMangaPage())
 		onBind(data)

@@ -33,9 +33,10 @@ class AppUpdateRepository @Inject constructor(
 ) {
 
 	private val availableUpdate = MutableStateFlow<AppVersion?>(null)
+	private val githubRepository = context.getString(R.string.github_updates_repo)
 	private val releasesUrl = buildString {
 		append("https://api.github.com/repos/")
-		append(context.getString(R.string.github_updates_repo))
+		append(githubRepository)
 		append("/releases?page=1&per_page=10")
 	}
 	private val currentVersionName = BuildConfig.VERSION_NAME
@@ -84,7 +85,8 @@ class AppUpdateRepository @Inject constructor(
 	}
 
 	// The F-Droid version is updated by F-Droid only (F-Droid policy).
-	fun isUpdateSupported(): Boolean = BuildConfig.FLAVOR != "fdroid"
+	fun isUpdateSupported(): Boolean =
+		BuildConfig.FLAVOR != "fdroid" && !githubRepository.equals(UPSTREAM_REPOSITORY, ignoreCase = true)
 
 	private inline fun JSONArray.find(predicate: (JSONObject) -> Boolean): JSONObject? {
 		val size = length()
@@ -95,5 +97,9 @@ class AppUpdateRepository @Inject constructor(
 			}
 		}
 		return null
+	}
+
+	private companion object {
+		const val UPSTREAM_REPOSITORY = "HuzaifaKhalid1311/DropSauce"
 	}
 }

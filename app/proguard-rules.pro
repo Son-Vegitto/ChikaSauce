@@ -17,6 +17,9 @@
 -dontwarn com.google.j2objc.annotations.**
 -dontwarn coil3.PlatformContext
 
+# The bundled panel detector creates and invokes TFLite by API; preserve its runtime classes.
+-keep class org.tensorflow.lite.** { *; }
+
 -keep class org.koitharu.kotatsu.settings.about.changelog.ChangelogFragment
 
 -keep class org.koitharu.kotatsu.core.exceptions.* { *; }

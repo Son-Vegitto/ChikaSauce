@@ -159,11 +159,13 @@ class AppUpdateWorker @AssistedInject constructor(
 		private val workManagerProvider: Provider<WorkManager>,
 		private val settings: AppSettings,
 		private val installer: SessionInstaller,
+		private val repository: AppUpdateRepository,
 	) : PeriodicWorkScheduler {
 
 		// Debug and preview builds are separate apps: a release apk can't update them.
 		val isEnabled: Boolean
-			get() = settings.isAppAutoUpdateEnabled && BuildConfig.BUILD_TYPE == "release"
+			get() = settings.isAppAutoUpdateEnabled &&
+				BuildConfig.BUILD_TYPE == "release" && repository.isUpdateSupported()
 
 		/** False when the user has to install [version] themselves. */
 		fun isInstalledSilently(version: AppVersion): Boolean = isEnabled &&

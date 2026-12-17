@@ -1053,7 +1053,15 @@
     <string name="double_tap_zoom_summary">How far a double tap zooms in paged mode</string>
     <string name="double_tap_zoom_standard">Standard</string>
     <string name="double_tap_zoom_fill">Fill screen</string>
+    <string name="reader_manual_zoom">Manual pinch and double-tap zoom</string>
+    <string name="reader_manual_zoom_summary">Allow pinch-to-zoom, double-tap zoom, and panning while zoomed.</string>
+    <string name="panel_tap_stepping">Panel-by-panel tap stepping</string>
+    <string name="panel_tap_stepping_summary">Use side taps to step through panels in reading order when panel mode is active.</string>
     <string name="speech_bubble_zoom">Speech bubble zoom</string>
+    <string name="bubble_zoom_level_1_5x" translatable="false">1.5x</string>
+    <string name="bubble_zoom_level_2x" translatable="false">2x</string>
+    <string name="bubble_zoom_level_3x" translatable="false">3x</string>
+    <string name="bubble_zoom_level_full_width">Full width</string>
     <string name="guided_reading">Guided reading</string>
     <string name="guided_hint">Step through speech bubbles in reading order. Experimental, so it won\'t always be accurate</string>
     <string name="guided_previous">Previous bubble or page</string>
@@ -1064,10 +1072,10 @@
     <string name="panel_reading_failed">On-device panel detection could not be started</string>
     <string name="panel_previous">Previous panel or page</string>
     <string name="panel_next">Next panel or page</string>
-    <string name="speech_bubble_size">Bubble size</string>
+    <string name="speech_bubble_size">Speech balloon zoom level</string>
     <string name="bubble_size_small">Small</string>
     <string name="bubble_size_large">Large</string>
-    <string name="bubble_zoom_summary">Hold a speech bubble to enlarge it. Replaces long tap actions.</string>
+    <string name="bubble_zoom_summary">Tap or hold a detected speech bubble to enlarge it. Replaces long tap actions.</string>
     <string name="bubble_zoom_grid_explanation">Turn off %1$s to use long tap actions again. Your saved actions will be restored.</string>
     <string name="rotate_wide_pages">Fit wide pages</string>
     <string name="rotate_wide_pages_summary">Make double-page spreads in paged mode fill a portrait screen</string>

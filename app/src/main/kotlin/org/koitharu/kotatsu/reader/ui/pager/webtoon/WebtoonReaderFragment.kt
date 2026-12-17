@@ -13,6 +13,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -66,7 +68,9 @@ class WebtoonReaderFragment : BaseReaderFragment<FragmentReaderWebtoonBinding>()
 			}
 			setOnPullGestureListener(this@WebtoonReaderFragment)
 		}
-		viewModel.isWebtoonZoomEnabled.observe(viewLifecycleOwner) {
+		combine(viewModel.isWebtoonZoomEnabled, viewModel.isManualZoomGestureEnabled) { webtoonZoom, manualZoom ->
+			webtoonZoom && manualZoom
+		}.distinctUntilChanged().observe(viewLifecycleOwner) {
 			binding.frame.isZoomEnable = it
 		}
 		viewModel.defaultWebtoonZoomOut.take(1).observe(viewLifecycleOwner) {

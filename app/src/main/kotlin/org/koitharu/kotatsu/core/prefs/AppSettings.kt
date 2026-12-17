@@ -551,11 +551,17 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val isReaderDoubleTapFill: Boolean
 		get() = prefs.getBoolean(KEY_READER_DOUBLE_TAP_FILL, false)
 
+	val isManualReaderZoomEnabled: Boolean
+		get() = prefs.getBoolean(KEY_READER_MANUAL_ZOOM, true)
+
 	val isSpeechBubbleZoomEnabled: Boolean
 		get() = prefs.getBoolean(KEY_SPEECH_BUBBLE_ZOOM, true)
 
-	val speechBubbleSize: Int
-		get() = prefs.getInt(KEY_SPEECH_BUBBLE_SIZE, 1).coerceIn(0, 2)
+	val isPanelTapSteppingEnabled: Boolean
+		get() = prefs.getBoolean(KEY_PANEL_TAP_STEPPING, true)
+
+	val speechBubbleZoomLevel: Int
+		get() = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1).coerceIn(0, 3)
 
 	var isGuidedReadingEnabled: Boolean
 		get() = prefs.getBoolean(KEY_GUIDED_READING, false)
@@ -1659,9 +1665,11 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_WIDE_SPLIT = "reader_wide_split"
 		const val KEY_READER_WIDE_SPLIT_MANUAL = "reader_wide_split_manual"
 		const val KEY_READER_DOUBLE_TAP_FILL = "reader_double_tap_fill"
+		const val KEY_READER_MANUAL_ZOOM = "reader_manual_zoom"
 		const val KEY_SPEECH_BUBBLE_ZOOM = "speech_bubble_zoom_enabled"
-		const val KEY_SPEECH_BUBBLE_SIZE = "speech_bubble_size"
+		const val KEY_SPEECH_BUBBLE_ZOOM_LEVEL = "speech_bubble_size"
 		const val KEY_GUIDED_READING = "guided_reading_enabled"
+		const val KEY_PANEL_TAP_STEPPING = "panel_tap_stepping"
 		const val KEY_PROTECT_APP = "protect_app"
 		const val KEY_PROTECT_APP_TIMEOUT = "protect_app_timeout"
 		const val KEY_APP_PASSWORD = "app_password"

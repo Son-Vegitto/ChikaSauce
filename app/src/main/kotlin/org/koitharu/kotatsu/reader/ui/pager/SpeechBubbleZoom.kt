@@ -35,14 +35,17 @@ import org.koitharu.kotatsu.core.util.ext.hapticFeedback
 import org.koitharu.kotatsu.core.util.ext.setContentDescriptionAndTooltip
 import org.koitharu.kotatsu.databinding.ViewGuidedReadingBinding
 import org.koitharu.kotatsu.parsers.model.MangaTag
+import org.koitharu.kotatsu.reader.detection.Panel
 import org.koitharu.kotatsu.reader.detection.PanelSource
 import org.koitharu.kotatsu.reader.ui.pager.webtoon.WebtoonImageView
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** A temporary close-up. The pager, scroll position and the user's own zoom never move. */
 private val LTR_TAGS = setOf("manhwa", "manhua", "webtoon", "webtoons", "comic", "comics", "western", "манхва", "маньхуа", "комикс", "комиксы")
+private typealias PageIdentity = Triple<Long, Long, Boolean>
 
 internal enum class BubbleZoomResult { MISS, DETECTED, OPENED }
 
@@ -65,6 +68,10 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 	private fun pages() = reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
 		.filter { it.isShown && it.isReady && it.getTag(R.id.tag_pdf_layer) == null }
 		.mapNotNull { it.visiblePage() }.toList()
+
+	private fun scanPages() = reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
+		.filter { it.isShown && it.isReady && it.getTag(R.id.tag_pdf_layer) == null }
+		.mapNotNull { it.visiblePage(includeOffscreen = true) }.toList()
 
 	fun hasPageAt(rawX: Float, rawY: Float) = pages().any { it.bounds.contains(rawX, rawY) }
 
@@ -98,7 +105,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 	inner class Guide(
 		private val dock: ViewGuidedReadingBinding,
 		private val scope: CoroutineScope,
-		private val size: () -> Int,
+		private val zoomLevel: () -> Int,
 		private val turn: (Int) -> Unit,
 		private val onStep: () -> Unit = {},
 	) : ViewTreeObserver.OnPreDrawListener {
@@ -212,7 +219,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			val page = stop.sources.first()
 			val room = availableRoom() ?: return
 			dismiss()
-			if (enlarge(stop.sources, stop.target, page, page.image.getCenter(), room, size())) {
+			if (enlarge(stop.sources, stop.target, page, page.image.getCenter(), room, zoomLevel())) {
 				index = next
 				updatePositionButton()
 			}
@@ -307,12 +314,16 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private val turn: (Int) -> Unit,
 		private val onStep: () -> Unit = {},
 		private val rightToLeft: () -> Boolean,
+		private val verticalReading: () -> Boolean,
 	) : ViewTreeObserver.OnPreDrawListener {
 
 		private val worker = Dispatchers.Default.limitedParallelism(1)
 		private var job: Job? = null
+		private var preScanJob: Job? = null
 		private var visible = emptyList<Page>()
+		private var attached = emptyList<Pair<SubsamplingScaleImageView, PageIdentity?>>()
 		private var stops = emptyList<PanelStop>()
+		private val panelCache = HashMap<PageIdentity, List<Panel>>()
 		private val restingStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
 		private val originalStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
 		private var index = 0
@@ -344,7 +355,10 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		fun close() {
 			root.viewTreeObserver.removeOnPreDrawListener(this)
 			job?.cancel()
+			preScanJob?.cancel()
+			preScanJob = null
 			pendingMove = 0
+			panelCache.clear()
 			restoreOriginalState()
 			dock.root.isVisible = false
 			dock.previous.setOnClickListener(null)
@@ -360,8 +374,12 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		fun reset() {
 			job?.cancel()
+			preScanJob?.cancel()
+			preScanJob = null
 			visible = emptyList()
+			attached = emptyList()
 			stops = emptyList()
+			panelCache.clear()
 			restoreOverview()
 			restingStates.clear()
 			pendingMove = 0
@@ -423,11 +441,18 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		override fun onPreDraw(): Boolean {
 			val current = pages()
-			if (current.map { it.image } == visible.map { it.image }) {
+			val nextAttached = scanPages().map { it.image to it.identity }
+			if (current.map { Triple(it.image, it.identity, it.bounds == it.fullBounds) } ==
+				visible.map { Triple(it.image, it.identity, it.bounds == it.fullBounds) } &&
+				nextAttached == attached
+			) {
 				return true
 			}
 			visible = current
+			attached = nextAttached
 			job?.cancel()
+			preScanJob?.cancel()
+			preScanJob = null
 			pendingMove = 0
 			stops = emptyList()
 			restingStates.clear()
@@ -455,45 +480,15 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				val readingPages = pages()
 					.filter { it.image in images }
 					.sortedBy { if (rtl) -it.bounds.centerX() else it.bounds.centerX() }
-				for (page in readingPages) {
-					if (page.bounds != page.fullBounds || page.bounds.width() < 50f || page.bounds.height() < 30f) {
-						continue
-					}
+				val scannablePages = readingPages.filter {
+					it.bounds == it.fullBounds && it.bounds.width() >= 50f && it.bounds.height() >= 30f
+				}
+				for (page in scannablePages) {
 					val image = page.image
 					val center = image.getCenter() ?: continue
 					restingStates[image] = PanelRestingState(page.imageScale, center)
-					val patch = RectF(page.fullBounds)
-					val scale = minOf(2f, 1280f / patch.width(), 1280f / patch.height())
-					val width = ceil(patch.width() * scale).toInt()
-					val height = ceil(patch.height() * scale).toInt()
-					val pixels = listOf(page).sample(patch, scale, width, height) ?: continue
-					val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-					try {
-						bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-						val panels = withContext(worker) { detector.detect(bitmap, rtl) }
-						for (panel in panels) {
-							val box = RectF(
-								patch.left + panel.left * patch.width(),
-								patch.top + panel.top * patch.height(),
-								patch.left + panel.right * patch.width(),
-								patch.top + panel.bottom * patch.height(),
-							)
-							if (box.width() < 8f || box.height() < 8f) continue
-							val sourceCenter = image.viewToSourceCoord(
-								(box.centerX() - page.left) / page.scale,
-								(box.centerY() - page.top) / page.scale,
-							) ?: continue
-							val targetScale = (
-								page.imageScale * minOf(
-									space.width() * 0.9f / box.width(),
-									space.height() * 0.9f / box.height(),
-								)
-							).coerceIn(image.minScale, image.maxScale)
-							result += PanelStop(image, sourceCenter, targetScale)
-						}
-					} finally {
-						bitmap.recycle()
-					}
+					val panels = page.identity?.let(panelCache::remove) ?: scanPanels(page, rtl) ?: continue
+					result += page.toPanelStops(panels, space)
 				}
 				stops = result
 				job = null
@@ -504,12 +499,109 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				index = if (enterAtEnd) stops.size + 1 else 0
 				updatePositionButton(scanning = false)
 				if (queued != 0) move(queued)
+				preScanJob = scope.launch {
+					preScanNextAdjacent(scannablePages, rtl)
+					preScanJob = null
+				}
 			}
 			return true
 		}
+
+		private suspend fun scanPanels(page: Page, rtl: Boolean): List<Panel>? {
+			val patch = RectF(page.fullBounds)
+			if (patch.width() < 50f || patch.height() < 30f) return null
+			val scale = minOf(2f, 1280f / patch.width(), 1280f / patch.height())
+			val width = ceil(patch.width() * scale).toInt()
+			val height = ceil(patch.height() * scale).toInt()
+			val pixels = listOf(page).sample(patch, scale, width, height) ?: return null
+			val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+			return try {
+				bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+				withContext(worker) { detector.detect(bitmap, rtl) }
+			} finally {
+				bitmap.recycle()
+			}
+		}
+
+		private fun Page.toPanelStops(panels: List<Panel>, space: RectF): List<PanelStop> {
+			val result = ArrayList<PanelStop>(panels.size)
+			for (panel in panels) {
+				val box = RectF(
+					fullBounds.left + panel.left * fullBounds.width(),
+					fullBounds.top + panel.top * fullBounds.height(),
+					fullBounds.left + panel.right * fullBounds.width(),
+					fullBounds.top + panel.bottom * fullBounds.height(),
+				)
+				if (box.width() < 8f || box.height() < 8f) continue
+				val sourceCenter = image.viewToSourceCoord(
+					(box.centerX() - left) / scale,
+					(box.centerY() - top) / scale,
+				) ?: continue
+				val targetScale = (
+					imageScale * minOf(
+						space.width() * 0.9f / box.width(),
+						space.height() * 0.9f / box.height(),
+					)
+				).coerceIn(image.minScale, image.maxScale)
+				result += PanelStop(image, sourceCenter, targetScale)
+			}
+			return result
+		}
+
+		private suspend fun preScanNextAdjacent(current: List<Page>, rtl: Boolean) {
+			val nextPage = findNextAdjacent(current) ?: return
+			val identity = nextPage.identity ?: return
+			if (identity in panelCache || !isAtOverviewScale(nextPage)) return
+			val panels = scanPanels(nextPage, rtl) ?: return
+			if (nextPage.image.isShown && nextPage.image.readerPageIdentity() == identity) {
+				panelCache.clear()
+				panelCache[identity] = panels
+			}
+		}
+
+		private fun findNextAdjacent(current: List<Page>): Page? {
+			if (current.isEmpty()) return null
+			val visibleImages = current.mapTo(HashSet()) { it.image }
+			val vertical = verticalReading()
+			val edge = when {
+				vertical -> current.maxOf { it.fullBounds.bottom }
+				rightToLeft() -> current.minOf { it.fullBounds.left }
+				else -> current.maxOf { it.fullBounds.right }
+			}
+			return scanPages()
+				.filter { it.image !in visibleImages && it.identity != null }
+				.mapNotNull { page ->
+					val isForward = when {
+						vertical -> page.fullBounds.centerY() > current.maxOf { it.fullBounds.centerY() }
+						rightToLeft() -> page.fullBounds.centerX() < current.minOf { it.fullBounds.centerX() }
+						else -> page.fullBounds.centerX() > current.maxOf { it.fullBounds.centerX() }
+					}
+					if (!isForward) return@mapNotNull null
+					val distance = when {
+						vertical -> page.fullBounds.top - edge
+						rightToLeft() -> edge - page.fullBounds.right
+						else -> page.fullBounds.left - edge
+					}
+					abs(distance) to page
+				}
+				.minByOrNull { it.first }
+				?.second
+		}
+
+		private fun isAtOverviewScale(page: Page): Boolean {
+			val image = page.image
+			if (image.minScale <= 0f || image.scale > image.minScale * 1.02f) return false
+			val viewBounds = RectF(
+				page.left.toFloat(),
+				page.top.toFloat(),
+				page.left + image.width * page.scale,
+				page.top + image.height * page.scale,
+			)
+			return viewBounds.contains(page.fullBounds)
+		}
 	}
 
-	suspend fun show(rawX: Float, rawY: Float, showAt: Long, size: Int): BubbleZoomResult {
+	suspend fun show(rawX: Float, rawY: Float, showAt: Long, zoomLevel: Int): BubbleZoomResult {
 		val pages = pages()
 		val page = pages.firstOrNull { it.bounds.contains(rawX, rawY) } ?: return BubbleZoomResult.MISS
 		val center = page.image.getCenter()
@@ -598,7 +690,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		if (!page.image.isShown || page.image.getCenter() != center || page.image.visiblePage() != page) {
 			return BubbleZoomResult.DETECTED
 		}
-		return if (enlarge(sources, target, page, center, room, size)) {
+		return if (enlarge(sources, target, page, center, room, zoomLevel)) {
 			BubbleZoomResult.OPENED
 		} else {
 			BubbleZoomResult.DETECTED
@@ -612,23 +704,31 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		)
 	}
 
-	private fun enlarge(pages: List<Page>, target: Target, page: Page, center: PointF?, room: RectF, size: Int): Boolean {
+	private fun enlarge(
+		pages: List<Page>,
+		target: Target,
+		page: Page,
+		center: PointF?,
+		room: RectF,
+		zoomLevel: Int,
+	): Boolean {
 		val density = root.resources.displayMetrics.density
 		// If the page is already zoomed in too far to enlarge both, keep the held one usable.
 		var bubble = target.bubble
 		var zoom = target.fit(room)
 		if (zoom < 1.1f) {
-			bubble = bubble.single ?: return false
+			bubble = bubble.single ?: if (zoomLevel == BUBBLE_ZOOM_LEVEL_FULL_WIDTH) bubble else return false
 			zoom = target.fit(room, bubble)
-			if (zoom < 1.1f) return false
+			if (zoom < 1.1f && zoomLevel != BUBBLE_ZOOM_LEVEL_FULL_WIDTH) return false
 		}
-		zoom = adjustBubbleZoom(zoom, size)
 		val box = bubble.bounds
 		val crop = RectF(
 			target.patch.left + box.left / target.scale, target.patch.top + box.top / target.scale,
 			target.patch.left + box.right / target.scale, target.patch.top + box.bottom / target.scale,
 		)
 		if (!crop.intersect(target.patch)) return false
+		if (crop.width() <= 0f || room.width() <= 0f) return false
+		zoom = adjustBubbleZoom(zoom, zoomLevel, crop.width(), room.width())
 		val location = IntArray(2)
 		root.getLocationOnScreen(location)
 		val cx = crop.centerX() - location[0]
@@ -728,29 +828,49 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		val image: SubsamplingScaleImageView, val bounds: RectF, val fullBounds: RectF,
 		val left: Int, val top: Int, val scale: Float,
 		val imageScale: Float = image.scale,
+		val identity: PageIdentity?,
 	)
 
-	private fun SubsamplingScaleImageView.visiblePage(): Page? {
+	private fun View.readerPageIdentity(): PageIdentity? {
+		val tag = getTag(R.id.tag_reader_page_identity) as? Triple<*, *, *> ?: return null
+		val chapterId = tag.first as? Long ?: return null
+		val pageId = tag.second as? Long ?: return null
+		val isSecondHalf = tag.third as? Boolean ?: return null
+		return Triple(chapterId, pageId, isSecondHalf)
+	}
+
+	private fun SubsamplingScaleImageView.visiblePage(includeOffscreen: Boolean = false): Page? {
 		val visible = Rect()
-		if (!getGlobalVisibleRect(visible)) return null
+		val hasVisibleBounds = getGlobalVisibleRect(visible)
+		if (!hasVisibleBounds && !includeOffscreen) return null
 		val location = IntArray(2)
-		rootView.getLocationOnScreen(location)
-		visible.offset(location[0], location[1])
+		if (hasVisibleBounds) {
+			rootView.getLocationOnScreen(location)
+			visible.offset(location[0], location[1])
+		}
 		getLocationOnScreen(location)
 		var factor = 1f
 		for (parent in ancestors) if (parent is View) factor *= parent.scaleX
-		val origin = sourceToViewCoord(0f, 0f) ?: return null
 		val rotated = orientation == SubsamplingScaleImageView.ORIENTATION_90 ||
 			orientation == SubsamplingScaleImageView.ORIENTATION_270
-		val left = location[0] + origin.x * factor
-		val top = location[1] + origin.y * factor
+		val shownWidth = (if (rotated) sHeight else sWidth).toFloat()
+		val shownHeight = (if (rotated) sWidth else sHeight).toFloat()
+		val corners = listOf(
+			sourceToViewCoord(0f, 0f),
+			sourceToViewCoord(shownWidth, 0f),
+			sourceToViewCoord(0f, shownHeight),
+			sourceToViewCoord(shownWidth, shownHeight),
+		).mapNotNull { it }
+		if (corners.size != 4) return null
 		val fullBounds = RectF(
-			left, top, left + scale * factor * (if (rotated) sHeight else sWidth),
-			top + scale * factor * (if (rotated) sWidth else sHeight),
+			location[0] + corners.minOf { it.x } * factor,
+			location[1] + corners.minOf { it.y } * factor,
+			location[0] + corners.maxOf { it.x } * factor,
+			location[1] + corners.maxOf { it.y } * factor,
 		)
 		val bounds = RectF(fullBounds)
-		if (!bounds.intersect(RectF(visible))) return null
-		return Page(this, bounds, fullBounds, location[0], location[1], factor)
+		if (!includeOffscreen && !bounds.intersect(RectF(visible))) return null
+		return Page(this, bounds, fullBounds, location[0], location[1], factor, identity = readerPageIdentity())
 	}
 
 	private fun List<Page>.draw(canvas: Canvas, crop: RectF, zoom: Float, unfiltered: Boolean = false) {

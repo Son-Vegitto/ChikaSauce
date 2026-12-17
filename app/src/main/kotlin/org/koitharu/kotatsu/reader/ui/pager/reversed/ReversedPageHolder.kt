@@ -42,6 +42,9 @@ class ReversedPageHolder(
 				width / shownWidth.toFloat(),
 				height / shownHeight.toFloat(),
 			)
+			isZoomEnabled = settings.isManualZoomEnabled
+			isQuickScaleEnabled = settings.isManualZoomEnabled
+			isPanEnabled = settings.isManualZoomEnabled
 			applyDoubleTapZoom()
 			binding.ssiv.colorFilter = settings.colorFilter?.toColorFilter()
 			when (settings.zoomMode) {
