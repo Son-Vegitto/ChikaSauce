@@ -6,8 +6,8 @@
 - Silent auto-update for the app, only on Wi-Fi and when you're not using it (settings > about, GitHub version only)
 - Extensions now auto-update too (GitHub version only)
 - What's new page after every update
-- Guided reading, which follows speech bubbles and narration boxes in reading order (reader menu)
-- Hold a speech bubble to zoom in on it
+- Chika panel-by-panel stepping, configurable in Settings > Reading
+- Tap or hold a speech bubble to zoom in, with a configurable zoom level in Settings > Reading
 - Random button in favourites, which picks from all your extensions (3-dot menu)
 - Jump to any line while TTS is playing (new button on the TTS pill)
 

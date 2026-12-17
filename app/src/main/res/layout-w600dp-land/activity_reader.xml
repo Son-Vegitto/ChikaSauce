@@ -16,10 +16,6 @@
 		android:id="@+id/groupTimerFab"
 		layout="@layout/view_reader_pill" />
 
-	<include
-		android:id="@+id/guidedReading"
-		layout="@layout/view_guided_reading" />
-
 	<org.koitharu.kotatsu.core.ui.widgets.ZoomControl
 		android:id="@+id/zoomControl"
 		android:layout_width="wrap_content"

@@ -175,7 +175,6 @@ class ReaderActivity :
     private lateinit var pageSaveHelper: PageSaveHelper
     private lateinit var touchHelper: TapGridDispatcher
     private var bubbleZoom: SpeechBubbleZoom? = null
-    private var guide: SpeechBubbleZoom.Guide? = null
     private var bubbleJob: Job? = null
     private var isBubbleDismissTouch = false
     private var panelGuide: SpeechBubbleZoom.PanelGuide? = null
@@ -243,8 +242,8 @@ class ReaderActivity :
         }
         viewBinding.timerControl.onVisibilityChangeListener = this
         viewBinding.timerControl.attach(scrollTimer, this)
-        settings.observeAsFlow(AppSettings.KEY_GUIDED_READING) { isGuidedReadingEnabled }.observe(this) {
-            syncGuidedReading(resetMode = true)
+        settings.observeAsFlow(AppSettings.KEY_PANEL_STEPPING) { isPanelSteppingEnabled }.observe(this) {
+            syncPanelStepping()
         }
         viewBinding.ttsControl.onVisibilityChangeListener = this
         viewBinding.ttsControl.attach(tts, this)
@@ -331,9 +330,6 @@ class ReaderActivity :
                 isSearchable = { readerManager.isEpub || PdfPages.isTextSupported && currentPdfFile() != null },
                 isUpscaleActive = { UpscaleEffect.activePages.value.isNotEmpty() },
                 isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
-                isPanelReadingAvailable = ::isPanelReadingAvailable,
-                isPanelReadingActive = { panelGuide != null },
-                onTogglePanelReading = ::togglePanelReading,
             ),
         )
         UpscaleEffect.activePages.map { it.isNotEmpty() }.distinctUntilChanged()
@@ -428,7 +424,6 @@ class ReaderActivity :
 
     override fun onPause() {
         touchHelper.cancelHold()
-        guide?.overview()
         panelGuide?.overview()
         dismissBubble(animate = false)
         super.onPause()
@@ -441,8 +436,6 @@ class ReaderActivity :
     }
 
     override fun onDestroy() {
-        guide?.close()
-        guide = null
         panelGuide?.close()
         panelGuide = null
         closePanelDetector()
@@ -538,7 +531,7 @@ class ReaderActivity :
     private fun updateSpreadButtonPosition() {
         val button = viewBinding.spreadControl.root
         val gap = resources.getDimensionPixelOffset(R.dimen.margin_small)
-        val pill = listOf(viewBinding.groupTimerFab.root, viewBinding.guidedReading.root).firstOrNull { it.isVisible }
+        val pill = viewBinding.groupTimerFab.root.takeIf { it.isVisible }
         val bottom = cornerBottomMargin + when {
             pill != null -> (pill.height - button.measureHeight()) / 2
             viewBinding.zoomControl.isVisible -> viewBinding.zoomControl.measureHeight() + gap
@@ -578,7 +571,7 @@ class ReaderActivity :
         if (readerManager.currentMode != mode) {
             readerManager.replace(mode)
         }
-        syncGuidedReading(resetMode = true)
+        syncPanelStepping()
         invalidateOptionsMenu()
         if (viewBinding.appbarTop.isVisible) {
             lifecycle.postDelayed(TimeUnit.SECONDS.toMillis(1), hideUiRunnable)
@@ -589,66 +582,21 @@ class ReaderActivity :
         viewBinding.timerControl.onReaderModeChanged(mode)
     }
 
-    /**
-     * Keeps Guided Reading strictly driven by the persisted app-wide toggle.
-     * On EPUB/PDF pages it simply stays dormant without flipping the user's setting off.
-     */
-    private fun syncGuidedReading(resetMode: Boolean = false) {
-        if (panelGuide != null) {
-            if (isPanelReadingAvailable()) {
-                if (resetMode) panelGuide?.reset()
-                updateScrollTimerButton()
-                return
-            }
-            panelGuide?.close()
-            panelGuide = null
-            closePanelDetector()
-        }
-        val mode = readerMode
-        val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
-        val active = settings.isGuidedReadingEnabled && !readerManager.isEpub && mode != null && mode != ReaderMode.WEBTOON && !isPdf
-        if (active) {
-            val current = guide
-            if (current == null) {
-                dismissBubble(false)
-                guide = zoomController().Guide(
-                    viewBinding.guidedReading,
-                    lifecycleScope,
-                    { settings.speechBubbleZoomLevel },
-                    ::switchPageBy,
-                    onStep = {
-                        scrollTimer.setActive(false)
-                        viewBinding.timerControl.hide()
-                    },
-                ).apply { reset(viewModel.uiState.value?.chapter?.id, mode, viewModel.getMangaOrNull()?.tags) }
-                updateTimerPanelOffset(animate = false)
-            } else if (resetMode) {
-                current.reset(viewModel.uiState.value?.chapter?.id, mode, viewModel.getMangaOrNull()?.tags)
-            }
-        } else {
-            guide?.close()
-            guide = null
-        }
-        updateScrollTimerButton()
-    }
-
     private fun isPanelReadingAvailable(): Boolean {
         val mode = readerMode
         val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
         return mode != null && mode != ReaderMode.WEBTOON && !readerManager.isEpub && !isPdf
     }
 
-    private fun togglePanelReading() {
-        if (panelGuide != null) {
+    private fun syncPanelStepping() {
+        if (!settings.isPanelSteppingEnabled || !isPanelReadingAvailable()) {
+            panelDetectorLoadJob?.cancel()
             panelGuide?.close()
             panelGuide = null
             closePanelDetector()
-            syncGuidedReading()
-            invalidateOptionsMenu()
             return
         }
-        if (panelDetectorLoadJob?.isActive == true) return
-        if (!isPanelReadingAvailable()) return
+        if (panelGuide != null || panelDetectorLoadJob?.isActive == true) return
         panelDetectorLoadJob = lifecycleScope.launch {
             var detector: MlPanelDetector? = null
             try {
@@ -657,15 +605,14 @@ class ReaderActivity :
                 }
                 val loadedDetector = detector
                 if (loadedDetector == null) {
-                    Snackbar.make(viewBinding.container, R.string.panel_reading_failed, Snackbar.LENGTH_LONG).show()
+                    if (settings.isPanelSteppingEnabled && isPanelReadingAvailable()) {
+                        Snackbar.make(viewBinding.container, R.string.panel_reading_failed, Snackbar.LENGTH_LONG).show()
+                    }
                     return@launch
                 }
-                if (!isPanelReadingAvailable()) return@launch
-                guide?.close()
-                guide = null
+                if (!settings.isPanelSteppingEnabled || !isPanelReadingAvailable()) return@launch
                 dismissBubble(animate = false)
                 val panelReading = zoomController().PanelGuide(
-                    dock = viewBinding.guidedReading,
                     scope = lifecycleScope,
                     detector = loadedDetector,
                     turn = { delta -> readerManager.currentReader?.switchPageBy(delta) },
@@ -682,7 +629,6 @@ class ReaderActivity :
             } finally {
                 detector?.close()
                 panelDetectorLoadJob = null
-                invalidateOptionsMenu()
             }
         }
     }
@@ -816,8 +762,7 @@ class ReaderActivity :
     }
 
     override fun onProcessTouch(rawX: Int, rawY: Int): Boolean {
-        if (viewBinding.guidedReading.root.hasGlobalPoint(rawX, rawY)) return false
-        // Guided Reading keeps its place on this page: the next arrow continues after the last stop.
+        // Panel stepping keeps its place on this page: the next tap continues after the last stop.
         dismissBubble()
         // the gesture insets are window-relative, raw coordinates are screen-relative (split-screen)
         val location = IntArray(2)
@@ -1164,11 +1109,9 @@ class ReaderActivity :
         val tappableInsets = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
         val screenPadding = resources.getDimensionPixelSize(R.dimen.screen_padding)
         cornerBottomMargin = tappableInsets.bottom + screenPadding
-        for (pill in arrayOf(viewBinding.groupTimerFab.root, viewBinding.guidedReading.root)) {
-            pill.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = cornerBottomMargin
-                marginEnd = systemBars.right + screenPadding
-            }
+        viewBinding.groupTimerFab.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            bottomMargin = cornerBottomMargin
+            marginEnd = systemBars.right + screenPadding
         }
         viewBinding.spreadControl.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             marginEnd = systemBars.right + screenPadding
@@ -1272,7 +1215,6 @@ class ReaderActivity :
     }
 
     override fun onScrollTimerClick(isLongClick: Boolean) {
-        guide?.overview()
         viewBinding.ttsControl.hide()
         if (isLongClick) {
             scrollTimer.setActive(!scrollTimer.isActive.value)
@@ -1395,7 +1337,7 @@ class ReaderActivity :
     private fun onUiStateChanged(pair: Pair<ReaderUiState?, ReaderUiState?>) {
         val (previous: ReaderUiState?, uiState: ReaderUiState?) = pair
         if (previous?.currentPage != uiState?.currentPage || previous?.chapter?.id != uiState?.chapter?.id) {
-            syncGuidedReading(resetMode = true)
+            syncPanelStepping()
         }
         title = uiState?.mangaName ?: getString(R.string.loading_)
         viewBinding.infoBar.update(uiState)
@@ -1451,7 +1393,6 @@ class ReaderActivity :
             viewBinding.timerControl,
             viewBinding.ttsControl,
             viewBinding.groupTimerFab.root,
-            viewBinding.guidedReading.root,
             viewBinding.spreadControl.root,
         )
         // Hiding the system bars makes insets settle over several frames, and every one of those
@@ -1493,7 +1434,6 @@ class ReaderActivity :
             && settings.isReaderAutoscrollFabVisible
             && !viewBinding.timerControl.isVisible
             && !viewBinding.ttsControl.isVisible
-            && (guide == null || isTts)
         viewBinding.groupTimerFab.buttonTimerFab.run {
             when {
                 tts.isAttached -> {

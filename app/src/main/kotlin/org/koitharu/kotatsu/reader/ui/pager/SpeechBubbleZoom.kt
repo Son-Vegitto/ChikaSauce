@@ -308,7 +308,6 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 	/** Camera stepping through ML-detected panels on the visible page(s). */
 	inner class PanelGuide(
-		private val dock: ViewGuidedReadingBinding,
 		private val scope: CoroutineScope,
 		private val detector: PanelSource,
 		private val turn: (Int) -> Unit,
@@ -332,24 +331,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private var enteredAt = 0L
 
 		init {
-			dock.position.setOnLongClickListener {
-				it.hapticFeedback(HapticEffect.BUBBLE_POP)
-				overview()
-				true
-			}
-			dock.previous.setOnClickListener {
-				it.hapticFeedback(HapticEffect.BUBBLE_POP)
-				move(-1)
-			}
-			dock.next.setOnClickListener {
-				it.hapticFeedback(HapticEffect.BUBBLE_POP)
-				move(1)
-			}
-			dock.previous.setContentDescriptionAndTooltip(R.string.panel_previous)
-			dock.next.setContentDescriptionAndTooltip(R.string.panel_next)
 			root.viewTreeObserver.addOnPreDrawListener(this)
-			dock.root.isVisible = true
-			updatePositionButton(scanning = true)
 		}
 
 		fun close() {
@@ -360,31 +342,11 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			pendingMove = 0
 			panelCache.clear()
 			restoreOriginalState()
-			dock.root.isVisible = false
-			dock.previous.setOnClickListener(null)
-			dock.next.setOnClickListener(null)
-			dock.position.setOnLongClickListener(null)
 		}
 
 		fun overview() {
 			index = 0
 			restoreOverview()
-			updatePositionButton(scanning = false)
-		}
-
-		fun reset() {
-			job?.cancel()
-			preScanJob?.cancel()
-			preScanJob = null
-			visible = emptyList()
-			attached = emptyList()
-			stops = emptyList()
-			panelCache.clear()
-			restoreOverview()
-			restingStates.clear()
-			pendingMove = 0
-			index = 0
-			root.invalidate()
 		}
 
 		fun step(delta: Int) = move(delta)
@@ -405,15 +367,6 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			}
 		}
 
-		private fun updatePositionButton(scanning: Boolean = job?.isActive == true) {
-			dock.position.text = root.resources.getString(
-				R.string.guided_position,
-				if (index in 1..stops.size) index.toString() else "–",
-				if (scanning) "–" else stops.size.toString(),
-			)
-			dock.position.alpha = if (scanning) 0.55f else 1f
-		}
-
 		private fun move(delta: Int) {
 			onStep()
 			if (job?.isActive == true || visible.isEmpty()) {
@@ -422,7 +375,6 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			}
 			pendingMove = 0
 			val next = index + delta
-			if (next == 0) return overview()
 			if (next !in 1..stops.size) {
 				overview()
 				entering = delta
@@ -436,14 +388,13 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				?.withDuration(320)
 				?.start()
 			index = next
-			updatePositionButton(scanning = false)
 		}
 
 		override fun onPreDraw(): Boolean {
 			val current = pages()
 			val nextAttached = scanPages().map { it.image to it.identity }
-			if (current.map { Triple(it.image, it.identity, it.bounds == it.fullBounds) } ==
-				visible.map { Triple(it.image, it.identity, it.bounds == it.fullBounds) } &&
+			if (current.map { it.image to it.identity } ==
+				visible.map { it.image to it.identity } &&
 				nextAttached == attached
 			) {
 				return true
@@ -456,7 +407,6 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			pendingMove = 0
 			stops = emptyList()
 			restingStates.clear()
-			updatePositionButton(scanning = true)
 			job = scope.launch {
 				val images = current.mapTo(HashSet()) { it.image }
 				for (page in current) {
@@ -497,7 +447,6 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				pendingMove = 0
 				entering = 0
 				index = if (enterAtEnd) stops.size + 1 else 0
-				updatePositionButton(scanning = false)
 				if (queued != 0) move(queued)
 				preScanJob = scope.launch {
 					preScanNextAdjacent(scannablePages, rtl)

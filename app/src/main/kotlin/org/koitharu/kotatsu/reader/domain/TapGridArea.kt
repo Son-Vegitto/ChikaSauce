@@ -19,5 +19,5 @@ internal fun TapGridArea.panelStepDelta(rightToLeft: Boolean): Int? {
 		TapGridArea.TOP_RIGHT, TapGridArea.CENTER_RIGHT, TapGridArea.BOTTOM_RIGHT -> false
 		else -> return null
 	}
-	return if (isLeftSide != rightToLeft) 1 else -1
+	return if (isLeftSide == rightToLeft) 1 else -1
 }

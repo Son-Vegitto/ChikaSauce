@@ -121,7 +121,7 @@ private fun ReaderScreen(
 	var manualReaderZoom by rememberBooleanPref(AppSettings.KEY_READER_MANUAL_ZOOM, true)
 	var bubbleZoom by rememberBooleanPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM, true)
 	var bubbleZoomLevel by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1)
-	var guidedReading by rememberBooleanPref(AppSettings.KEY_GUIDED_READING, false)
+	var panelStepping by rememberBooleanPref(AppSettings.KEY_PANEL_STEPPING, false)
 	var webtoonZoom by rememberBooleanPref(AppSettings.KEY_WEBTOON_ZOOM, true)
 	var webtoonZoomOut by rememberIntPref(AppSettings.KEY_WEBTOON_ZOOM_OUT, 0)
 	var webtoonGaps by rememberBooleanPref(AppSettings.KEY_WEBTOON_GAPS, false)
@@ -312,11 +312,11 @@ private fun ReaderScreen(
 			SettingsGroup {
 				item { pos ->
 					SwitchSettingsItem(
-						title = stringResource(R.string.guided_reading),
-						subtitle = stringResource(R.string.guided_hint),
-						checked = guidedReading,
-						onCheckedChange = { guidedReading = it },
-						icon = R.drawable.ic_guided_reading,
+						title = stringResource(R.string.panel_stepping),
+						subtitle = stringResource(R.string.panel_stepping_summary),
+						checked = panelStepping,
+						onCheckedChange = { panelStepping = it },
+						icon = R.drawable.ic_grid,
 						shape = pos.shape,
 					)
 				}
@@ -342,7 +342,7 @@ private fun ReaderScreen(
 						onValueChange = { bubbleZoomLevel = it },
 						icon = R.drawable.ic_zoom_out_map,
 						shape = pos.shape,
-						enabled = bubbleZoom || guidedReading,
+						enabled = bubbleZoom,
 					)
 				}
 			}

@@ -110,7 +110,6 @@ import org.koitharu.kotatsu.core.ui.sheet.SheetRows
 import org.koitharu.kotatsu.core.ui.util.syncedSliderState
 import org.koitharu.kotatsu.core.util.ext.findParentCallback
 import org.koitharu.kotatsu.databinding.SheetReaderConfigBinding
-import org.koitharu.kotatsu.core.util.ext.isPdfUri
 import org.koitharu.kotatsu.local.data.isEpub
 import org.koitharu.kotatsu.reader.ui.ReaderViewModel
 import org.koitharu.kotatsu.reader.ui.ScreenOrientationHelper
@@ -366,24 +365,8 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 					},
 				),
 			)
-			val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
 			Spacer(Modifier.height(12.dp))
 			SettingsGroup {
-				if (!isPdf) {
-					item { pos ->
-						val guided by settings.observeAsFlow(AppSettings.KEY_GUIDED_READING) { isGuidedReadingEnabled }
-							.collectAsState(initial = settings.isGuidedReadingEnabled)
-						SwitchSettingsItem(
-							title = stringResource(R.string.guided_reading),
-							subtitle = stringResource(R.string.guided_hint),
-							icon = R.drawable.ic_guided_reading,
-							shape = pos.shape,
-							checked = guided,
-							onCheckedChange = { settings.isGuidedReadingEnabled = it },
-							enabled = currentMode != ReaderMode.WEBTOON,
-						)
-					}
-				}
 				item { pos ->
 					NavigationSettingsItem(
 						title = stringResource(R.string.settings),

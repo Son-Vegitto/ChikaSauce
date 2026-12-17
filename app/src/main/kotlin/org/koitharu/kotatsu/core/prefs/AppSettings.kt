@@ -557,12 +557,11 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val isSpeechBubbleZoomEnabled: Boolean
 		get() = prefs.getBoolean(KEY_SPEECH_BUBBLE_ZOOM, true)
 
+	val isPanelSteppingEnabled: Boolean
+		get() = prefs.getBoolean(KEY_PANEL_STEPPING, false)
+
 	val speechBubbleZoomLevel: Int
 		get() = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1).coerceIn(0, 3)
-
-	var isGuidedReadingEnabled: Boolean
-		get() = prefs.getBoolean(KEY_GUIDED_READING, false)
-		set(value) = prefs.edit { putBoolean(KEY_GUIDED_READING, value) }
 
 	val isReaderZoomButtonsEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_ZOOM_BUTTONS, false)
@@ -1665,7 +1664,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_MANUAL_ZOOM = "reader_manual_zoom"
 		const val KEY_SPEECH_BUBBLE_ZOOM = "speech_bubble_zoom_enabled"
 		const val KEY_SPEECH_BUBBLE_ZOOM_LEVEL = "speech_bubble_size"
-		const val KEY_GUIDED_READING = "guided_reading_enabled"
+		const val KEY_PANEL_STEPPING = "panel_stepping_enabled"
 		const val KEY_PROTECT_APP = "protect_app"
 		const val KEY_PROTECT_APP_TIMEOUT = "protect_app_timeout"
 		const val KEY_APP_PASSWORD = "app_password"
