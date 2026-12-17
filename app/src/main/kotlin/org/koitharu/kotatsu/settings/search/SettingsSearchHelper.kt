@@ -188,7 +188,7 @@ class SettingsSearchHelper @Inject constructor(
 				addItem(AppSettings.KEY_WEBTOON_GAPS, R.string.webtoon_gaps, R.string.webtoon_gaps_summary, crumbs, ReaderSettingsFragment::class.java)
 				addItem(AppSettings.KEY_SPEECH_BUBBLE_ZOOM, R.string.speech_bubble_zoom, R.string.bubble_zoom_summary, crumbs, ReaderSettingsFragment::class.java, keywordRes = intArrayOf(R.string.long_tap_action))
 				addItem(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, R.string.speech_bubble_size, breadcrumbs = crumbs, fragmentClass = ReaderSettingsFragment::class.java, keywordRes = intArrayOf(R.string.speech_bubble_zoom, R.string.guided_reading), keywordArrayRes = intArrayOf(R.array.speech_bubble_zoom_levels))
-				addItem(AppSettings.KEY_PANEL_TAP_STEPPING, R.string.panel_tap_stepping, R.string.panel_tap_stepping_summary, crumbs, ReaderSettingsFragment::class.java)
+				addItem(AppSettings.KEY_GUIDED_READING, R.string.guided_reading, R.string.guided_hint, crumbs, ReaderSettingsFragment::class.java)
 			}
 			group(sectionCrumbs, "Two pages") { crumbs ->
 				addItem(AppSettings.KEY_READER_DOUBLE_PAGES, R.string.use_two_pages_landscape, breadcrumbs = crumbs, fragmentClass = ReaderSettingsFragment::class.java)

@@ -6,8 +6,8 @@ import android.graphics.Bitmap
  * Something that finds the panels on a page. Implementations: [MlPanelDetector] (TFLite) and
  * [NoopPanelSource] (whole page only).
  *
- * Returns panels in reading order, normalized to `[0, 1]`. Should return a single full-page panel
- * when it can't confidently find ≥2 panels, so the reader always has something to show.
+ * Returns panels in reading order, normalized to `[0, 1]`. An empty result means detection failed
+ * or found no panels, so the reader should use normal page navigation.
  */
 interface PanelSource {
     fun detect(page: Bitmap, rightToLeft: Boolean = false): List<Panel>

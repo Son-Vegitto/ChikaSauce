@@ -119,10 +119,9 @@ private fun ReaderScreen(
 	var readerZoomButtons by rememberBooleanPref(AppSettings.KEY_READER_ZOOM_BUTTONS, false)
 	var doubleTapFill by rememberBooleanPref(AppSettings.KEY_READER_DOUBLE_TAP_FILL, false)
 	var manualReaderZoom by rememberBooleanPref(AppSettings.KEY_READER_MANUAL_ZOOM, true)
-	var panelTapStepping by rememberBooleanPref(AppSettings.KEY_PANEL_TAP_STEPPING, true)
 	var bubbleZoom by rememberBooleanPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM, true)
 	var bubbleZoomLevel by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1)
-	val guidedReading by rememberBooleanPref(AppSettings.KEY_GUIDED_READING, false)
+	var guidedReading by rememberBooleanPref(AppSettings.KEY_GUIDED_READING, false)
 	var webtoonZoom by rememberBooleanPref(AppSettings.KEY_WEBTOON_ZOOM, true)
 	var webtoonZoomOut by rememberIntPref(AppSettings.KEY_WEBTOON_ZOOM_OUT, 0)
 	var webtoonGaps by rememberBooleanPref(AppSettings.KEY_WEBTOON_GAPS, false)
@@ -313,11 +312,11 @@ private fun ReaderScreen(
 			SettingsGroup {
 				item { pos ->
 					SwitchSettingsItem(
-						title = stringResource(R.string.panel_tap_stepping),
-						subtitle = stringResource(R.string.panel_tap_stepping_summary),
-						checked = panelTapStepping,
-						onCheckedChange = { panelTapStepping = it },
-						icon = R.drawable.ic_move_horizontal,
+						title = stringResource(R.string.guided_reading),
+						subtitle = stringResource(R.string.guided_hint),
+						checked = guidedReading,
+						onCheckedChange = { guidedReading = it },
+						icon = R.drawable.ic_guided_reading,
 						shape = pos.shape,
 					)
 				}

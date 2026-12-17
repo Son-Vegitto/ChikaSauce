@@ -2,8 +2,9 @@ package org.koitharu.kotatsu.reader.detection
 
 /**
  * The full shared post-detection pipeline in one call: raw detected boxes go in, final zoom
- * regions in reading order come out. Platform readers (Android ViewModel, iOS app) should call
- * this rather than composing [PanelOrdering] and [PanelPlanner] themselves so both stay in sync.
+ * regions in reading order come out. Empty input stays empty so a reader can fall back to page
+ * navigation when detection fails. Platform readers should call this rather than composing
+ * [PanelOrdering] and [PanelPlanner] themselves so both stay in sync.
  */
 object PanelPipeline {
     /**
@@ -23,6 +24,8 @@ object PanelPipeline {
         pageH: Int,
         rightToLeft: Boolean,
     ): List<Panel> {
+        if (panels.isEmpty()) return emptyList()
+
         // Add any large, roughly-rectangular region the model left uncovered as a panel, so missed
         // panels get numbered too — then order and plan as usual.
         // Manga (read right-to-left) is paced panel-by-panel, so it uses a profile that merges far

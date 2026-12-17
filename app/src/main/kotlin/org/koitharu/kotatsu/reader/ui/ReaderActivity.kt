@@ -673,7 +673,7 @@ class ReaderActivity :
                         scrollTimer.setActive(false)
                         viewBinding.timerControl.hide()
                     },
-                    rightToLeft = { readerMode == ReaderMode.REVERSED },
+                    rightToLeft = ::isPanelReadingRightToLeft,
                     verticalReading = { readerMode == ReaderMode.VERTICAL },
                 )
                 panelDetector = loadedDetector
@@ -692,6 +692,15 @@ class ReaderActivity :
         panelDetector = null
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             detector.close()
+        }
+    }
+
+    private fun isPanelReadingRightToLeft(): Boolean {
+        val names = viewModel.getMangaOrNull()?.tags.orEmpty().mapTo(HashSet()) { it.title.trim().lowercase() }
+        return when {
+            names.any { it in PANEL_LTR_TAGS } -> false
+            names.any { it == "manga" || it == "манга" } -> true
+            else -> readerMode == ReaderMode.REVERSED
         }
     }
 
@@ -782,12 +791,8 @@ class ReaderActivity :
             val panel = panelGuide
             if (panel == null) {
                 controlDelegate.onGridTouch(area)
-            } else if (!settings.isPanelTapSteppingEnabled) {
-                controlDelegate.onGridTouch(area) { delta ->
-                    readerManager.currentReader?.switchPageBy(delta)
-                }
             } else {
-                val delta = area.panelStepDelta(readerMode == ReaderMode.REVERSED)
+                val delta = area.panelStepDelta(isPanelReadingRightToLeft())
                 if (delta == null) {
                     controlDelegate.onGridTouch(area)
                 } else {
@@ -1584,6 +1589,10 @@ class ReaderActivity :
 
     companion object {
 
+        private val PANEL_LTR_TAGS = setOf(
+            "manhwa", "manhua", "webtoon", "webtoons", "comic", "comics", "western",
+            "манхва", "маньхуа", "комикс", "комиксы",
+        )
         private const val TOAST_DURATION = 2000L
         private const val FAB_FADE_DURATION = 200L
         // matches androidx.transition's default duration, so the panel and the toolbar move together

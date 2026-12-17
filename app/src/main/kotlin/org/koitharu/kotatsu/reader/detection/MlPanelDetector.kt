@@ -58,7 +58,7 @@ class MlPanelDetector private constructor(
             result.panels, result.bubbles, result.pageW, result.pageH, rightToLeft,
         )
         Log.i(TAG, "panels=${result.panels.size} bubbles=${result.bubbles.size} planned=${planned.size}")
-        if (planned.size < 2) listOf(Panel.FULL_PAGE) else planned
+        if (planned.isNotEmpty() && planned.size < 2) listOf(Panel.FULL_PAGE) else planned
     }
 
     /** ML detections for one page, normalized to [0,1]; page dimensions are in pixels. */

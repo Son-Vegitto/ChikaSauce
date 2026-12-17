@@ -1055,15 +1055,13 @@
     <string name="double_tap_zoom_fill">Fill screen</string>
     <string name="reader_manual_zoom">Manual pinch and double-tap zoom</string>
     <string name="reader_manual_zoom_summary">Allow pinch-to-zoom, double-tap zoom, and panning while zoomed.</string>
-    <string name="panel_tap_stepping">Panel-by-panel tap stepping</string>
-    <string name="panel_tap_stepping_summary">Use side taps to step through panels in reading order when panel mode is active.</string>
     <string name="speech_bubble_zoom">Speech bubble zoom</string>
     <string name="bubble_zoom_level_1_5x" translatable="false">1.5x</string>
     <string name="bubble_zoom_level_2x" translatable="false">2x</string>
     <string name="bubble_zoom_level_3x" translatable="false">3x</string>
     <string name="bubble_zoom_level_full_width">Full width</string>
     <string name="guided_reading">Guided reading</string>
-    <string name="guided_hint">Step through speech bubbles in reading order. Experimental, so it won\'t always be accurate</string>
+    <string name="guided_hint">Step through speech bubbles and detected panels in reading order. Experimental, so it won\'t always be accurate</string>
     <string name="guided_previous">Previous bubble or page</string>
     <string name="guided_next">Next bubble or page</string>
     <string name="guided_position">%1$s/%2$s</string>
