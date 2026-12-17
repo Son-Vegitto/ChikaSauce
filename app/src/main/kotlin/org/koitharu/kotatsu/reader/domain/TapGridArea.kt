@@ -15,8 +15,8 @@ enum class TapGridArea {
 
 internal fun TapGridArea.panelStepDelta(rightToLeft: Boolean): Int? {
 	val isLeftSide = when (this) {
-		TOP_LEFT, CENTER_LEFT, BOTTOM_LEFT -> true
-		TOP_RIGHT, CENTER_RIGHT, BOTTOM_RIGHT -> false
+		TapGridArea.TOP_LEFT, TapGridArea.CENTER_LEFT, TapGridArea.BOTTOM_LEFT -> true
+		TapGridArea.TOP_RIGHT, TapGridArea.CENTER_RIGHT, TapGridArea.BOTTOM_RIGHT -> false
 		else -> return null
 	}
 	return if (isLeftSide != rightToLeft) 1 else -1
