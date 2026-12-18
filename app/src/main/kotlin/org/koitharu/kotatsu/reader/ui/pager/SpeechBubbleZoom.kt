@@ -101,13 +101,13 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 	private class Stop(val sources: List<Page>, val target: Target)
 
-	/** Steps through speech bubbles on the visible page(s) using the floating pill. */
+	/** Steps through speech bubbles on the visible page(s), optionally exposing the navigation pill. */
 	inner class Guide(
-		private val dock: ViewGuidedReadingBinding,
 		private val scope: CoroutineScope,
 		private val zoomLevel: () -> Int,
 		private val turn: (Int) -> Unit,
 		private val onStep: () -> Unit = {},
+		private val dock: ViewGuidedReadingBinding? = null,
 	) : ViewTreeObserver.OnPreDrawListener {
 		private val worker = Dispatchers.Default.limitedParallelism(1)
 		private var job: Job? = null
@@ -127,13 +127,13 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		init {
 			// Holding the number goes back to the whole page; a stray tap does nothing.
-			dock.position.setOnLongClickListener {
+			dock?.position?.setOnLongClickListener {
 				it.hapticFeedback(HapticEffect.BUBBLE_POP)
 				overview()
 				true
 			}
 			root.viewTreeObserver.addOnPreDrawListener(this)
-			dock.root.isVisible = true
+			dock?.root?.isVisible = true
 			updatePositionButton()
 		}
 
@@ -142,10 +142,10 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			job?.cancel()
 			pendingMove = 0
 			dismiss(false)
-			dock.root.isVisible = false
-			dock.previous.setOnClickListener(null)
-			dock.next.setOnClickListener(null)
-			dock.position.setOnLongClickListener(null)
+			dock?.root?.isVisible = false
+			dock?.previous?.setOnClickListener(null)
+			dock?.next?.setOnClickListener(null)
+			dock?.position?.setOnLongClickListener(null)
 		}
 
 		fun reset(id: Long?, readerMode: ReaderMode?, tags: Collection<MangaTag>?) {
@@ -158,16 +158,16 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			mode = readerMode
 			// Right-to-left pages move forward with the left arrow.
 			val forward = if (readerMode == ReaderMode.REVERSED) -1 else 1
-			dock.previous.setOnClickListener {
+			dock?.previous?.setOnClickListener {
 				it.hapticFeedback(HapticEffect.BUBBLE_POP)
 				move(-forward)
 			}
-			dock.next.setOnClickListener {
+			dock?.next?.setOnClickListener {
 				it.hapticFeedback(HapticEffect.BUBBLE_POP)
 				move(forward)
 			}
-			dock.previous.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_next else R.string.guided_previous)
-			dock.next.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_previous else R.string.guided_next)
+			dock?.previous?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_next else R.string.guided_previous)
+			dock?.next?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_previous else R.string.guided_next)
 			// Bubble order follows the comic, not the page-turn direction.
 			val names = tags.orEmpty().mapTo(HashSet()) { it.title.trim().lowercase() }
 			tagRtl = when {
@@ -189,14 +189,17 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			updatePositionButton()
 		}
 
+		fun step(delta: Int) = move(delta)
+
 		private fun updatePositionButton() {
+			val position = dock?.position ?: return
 			val scanning = visible.isEmpty() || job?.isActive == true
-			dock.position.text = root.resources.getString(
+			position.text = root.resources.getString(
 				R.string.guided_position,
 				if (index in 1..stops.size) index.toString() else "–",
 				if (scanning) "–" else stops.size.toString(),
 			)
-			dock.position.alpha = if (scanning) 0.55f else 1f
+			position.alpha = if (scanning) 0.55f else 1f
 		}
 
 		private fun move(delta: Int) {
@@ -228,8 +231,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private fun availableRoom(): RectF? {
 			val density = root.resources.displayMetrics.density
 			return room()?.apply {
-				val dockTop = dock.root.y
-				if (dock.root.isVisible && dockTop > top + 120 * density) {
+				val dockTop = dock?.root?.y
+				if (dock?.root?.isVisible == true && dockTop != null && dockTop > top + 120 * density) {
 					bottom = minOf(bottom, dockTop - 8 * density)
 				}
 			}?.takeIf { it.height() > 0 }
@@ -354,7 +357,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private fun restoreOverview() {
 			restingStates.forEach { (image, resting) ->
 				if (image.isReady && image.isShown) {
-					image.animateScaleAndCenter(resting.scale, resting.center)?.start()
+					image.animateScaleAndCenter(resting.scale, resting.center)?.withDuration(360)?.start()
 				}
 			}
 		}
@@ -362,7 +365,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private fun restoreOriginalState() {
 			originalStates.forEach { (image, resting) ->
 				if (image.isReady && image.isShown) {
-					image.animateScaleAndCenter(resting.scale, resting.center)?.start()
+					image.animateScaleAndCenter(resting.scale, resting.center)?.withDuration(360)?.start()
 				}
 			}
 		}
@@ -375,17 +378,23 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			}
 			pendingMove = 0
 			val next = index + delta
-			if (next !in 1..stops.size) {
+			val lastSlot = stops.size + 1
+			if (next < 0 || next > lastSlot) {
 				overview()
 				entering = delta
 				enteredAt = SystemClock.uptimeMillis()
 				turn(delta)
 				return
 			}
+			if (next == 0 || next == lastSlot) {
+				index = next
+				restoreOverview()
+				return
+			}
 			val stop = stops[next - 1]
 			if (!stop.image.isReady || !stop.image.isShown) return
 			stop.image.animateScaleAndCenter(stop.targetScale, stop.center)
-				?.withDuration(320)
+				?.withDuration(360)
 				?.start()
 			index = next
 		}
@@ -488,8 +497,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				) ?: continue
 				val targetScale = (
 					imageScale * minOf(
-						space.width() * 0.9f / box.width(),
-						space.height() * 0.9f / box.height(),
+						space.width() * 0.98f / box.width(),
+						space.height() * 0.98f / box.height(),
 					)
 				).coerceIn(image.minScale, image.maxScale)
 				result += PanelStop(image, sourceCenter, targetScale)

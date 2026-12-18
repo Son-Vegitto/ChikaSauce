@@ -24,8 +24,6 @@ object PanelPipeline {
         pageH: Int,
         rightToLeft: Boolean,
     ): List<Panel> {
-        if (panels.isEmpty()) return emptyList()
-
         // Add any large, roughly-rectangular region the model left uncovered as a panel, so missed
         // panels get numbered too — then order and plan as usual.
         // Manga (read right-to-left) is paced panel-by-panel, so it uses a profile that merges far

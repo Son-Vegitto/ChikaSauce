@@ -122,6 +122,7 @@ private fun ReaderScreen(
 	var bubbleZoom by rememberBooleanPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM, true)
 	var bubbleZoomLevel by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1)
 	var panelStepping by rememberBooleanPref(AppSettings.KEY_PANEL_STEPPING, false)
+	var bubbleStepping by rememberBooleanPref(AppSettings.KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
 	var webtoonZoom by rememberBooleanPref(AppSettings.KEY_WEBTOON_ZOOM, true)
 	var webtoonZoomOut by rememberIntPref(AppSettings.KEY_WEBTOON_ZOOM_OUT, 0)
 	var webtoonGaps by rememberBooleanPref(AppSettings.KEY_WEBTOON_GAPS, false)
@@ -315,8 +316,24 @@ private fun ReaderScreen(
 						title = stringResource(R.string.panel_stepping),
 						subtitle = stringResource(R.string.panel_stepping_summary),
 						checked = panelStepping,
-						onCheckedChange = { panelStepping = it },
+						onCheckedChange = {
+							if (it) bubbleStepping = false
+							panelStepping = it
+						},
 						icon = R.drawable.ic_grid,
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
+						title = stringResource(R.string.sequential_bubble_stepping),
+						subtitle = stringResource(R.string.sequential_bubble_stepping_summary),
+						checked = bubbleStepping,
+						onCheckedChange = {
+							if (it) panelStepping = false
+							bubbleStepping = it
+						},
+						icon = R.drawable.ic_speech_bubble,
 						shape = pos.shape,
 					)
 				}

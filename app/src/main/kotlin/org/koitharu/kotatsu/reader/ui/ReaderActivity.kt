@@ -110,7 +110,7 @@ import org.koitharu.kotatsu.local.data.isEpub
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.reader.data.TapGridSettings
 import org.koitharu.kotatsu.reader.domain.TapGridArea
-import org.koitharu.kotatsu.reader.domain.panelStepDelta
+import org.koitharu.kotatsu.reader.domain.navigationDelta
 import org.koitharu.kotatsu.reader.domain.UpscaleEffect
 import org.koitharu.kotatsu.reader.detection.MlPanelDetector
 import org.koitharu.kotatsu.reader.ui.upscale.UpscalePreviewDialog
@@ -178,6 +178,7 @@ class ReaderActivity :
     private var bubbleJob: Job? = null
     private var isBubbleDismissTouch = false
     private var panelGuide: SpeechBubbleZoom.PanelGuide? = null
+    private var bubbleGuide: SpeechBubbleZoom.Guide? = null
     private var panelDetector: MlPanelDetector? = null
     private var panelDetectorLoadJob: Job? = null
     private lateinit var controlDelegate: ReaderControlDelegate
@@ -243,6 +244,11 @@ class ReaderActivity :
         viewBinding.timerControl.onVisibilityChangeListener = this
         viewBinding.timerControl.attach(scrollTimer, this)
         settings.observeAsFlow(AppSettings.KEY_PANEL_STEPPING) { isPanelSteppingEnabled }.observe(this) {
+            syncPanelStepping()
+            syncBubbleStepping()
+        }
+        settings.observeAsFlow(AppSettings.KEY_SEQUENTIAL_BUBBLE_STEPPING) { isSequentialBubbleSteppingEnabled }.observe(this) {
+            syncBubbleStepping()
             syncPanelStepping()
         }
         viewBinding.ttsControl.onVisibilityChangeListener = this
@@ -425,6 +431,7 @@ class ReaderActivity :
     override fun onPause() {
         touchHelper.cancelHold()
         panelGuide?.overview()
+        bubbleGuide?.overview()
         dismissBubble(animate = false)
         super.onPause()
         viewModel.onPause()
@@ -438,6 +445,8 @@ class ReaderActivity :
     override fun onDestroy() {
         panelGuide?.close()
         panelGuide = null
+        bubbleGuide?.close()
+        bubbleGuide = null
         closePanelDetector()
         // Backgrounding the reader keeps speaking; leaving it does not. A rotation is neither.
         if (isFinishing) {
@@ -572,6 +581,9 @@ class ReaderActivity :
             readerManager.replace(mode)
         }
         syncPanelStepping()
+        syncBubbleStepping()
+        val manga = viewModel.getMangaOrNull()
+        bubbleGuide?.reset(viewModel.getCurrentPage()?.chapterId, mode, manga?.tags)
         invalidateOptionsMenu()
         if (viewBinding.appbarTop.isVisible) {
             lifecycle.postDelayed(TimeUnit.SECONDS.toMillis(1), hideUiRunnable)
@@ -588,8 +600,13 @@ class ReaderActivity :
         return mode != null && mode != ReaderMode.WEBTOON && !readerManager.isEpub && !isPdf
     }
 
+    private fun isBubbleSteppingAvailable(): Boolean {
+        val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
+        return readerMode != null && !readerManager.isEpub && !isPdf
+    }
+
     private fun syncPanelStepping() {
-        if (!settings.isPanelSteppingEnabled || !isPanelReadingAvailable()) {
+        if (!settings.isPanelSteppingEnabled || settings.isSequentialBubbleSteppingEnabled || !isPanelReadingAvailable()) {
             panelDetectorLoadJob?.cancel()
             panelGuide?.close()
             panelGuide = null
@@ -610,7 +627,9 @@ class ReaderActivity :
                     }
                     return@launch
                 }
-                if (!settings.isPanelSteppingEnabled || !isPanelReadingAvailable()) return@launch
+                if (!settings.isPanelSteppingEnabled || settings.isSequentialBubbleSteppingEnabled ||
+                    !isPanelReadingAvailable()
+                ) return@launch
                 dismissBubble(animate = false)
                 val panelReading = zoomController().PanelGuide(
                     scope = lifecycleScope,
@@ -631,6 +650,27 @@ class ReaderActivity :
                 panelDetectorLoadJob = null
             }
         }
+    }
+
+    private fun syncBubbleStepping() {
+        if (!settings.isSequentialBubbleSteppingEnabled || settings.isPanelSteppingEnabled || !isBubbleSteppingAvailable()) {
+            bubbleGuide?.close()
+            bubbleGuide = null
+            return
+        }
+        if (bubbleGuide != null) return
+        val guide = zoomController().Guide(
+            scope = lifecycleScope,
+            zoomLevel = { settings.speechBubbleZoomLevel },
+            turn = { delta -> readerManager.currentReader?.switchPageBy(delta) },
+            onStep = {
+                scrollTimer.setActive(false)
+                viewBinding.timerControl.hide()
+            },
+        )
+        val manga = viewModel.getMangaOrNull()
+        guide.reset(viewModel.getCurrentPage()?.chapterId, readerMode, manga?.tags)
+        bubbleGuide = guide
     }
 
     private fun closePanelDetector() {
@@ -700,7 +740,8 @@ class ReaderActivity :
     }
 
     private fun canZoomSpeechBubble(rawX: Float, rawY: Float, allowPanelGuide: Boolean = false): Boolean =
-        (allowPanelGuide || panelGuide == null) && readerMode != null && !readerManager.isEpub && isReaderResumed() &&
+        bubbleGuide == null && (allowPanelGuide || panelGuide == null) &&
+        readerMode != null && !readerManager.isEpub && isReaderResumed() &&
         settings.isSpeechBubbleZoomEnabled && pdfLayerAt(rawX, rawY) == null &&
         viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() != true
 
@@ -722,11 +763,9 @@ class ReaderActivity :
         }
         return if (readerManager.isEpub) {
             if (settings.isEpubPagedTapGesturesEnabled && settings.epubReadingMode != EPUB_MODE_SCROLL) {
-                // RTL pages advance leftwards, so the side zones swap.
-                val forward = if (settings.isEpubRtl) -1 else 1
                 when {
-                    horizontalFraction < 1f / 3f -> switchPageBy(-forward)
-                    horizontalFraction > 2f / 3f -> switchPageBy(forward)
+                    horizontalFraction < 1f / 3f -> switchPageBy(-1)
+                    horizontalFraction > 2f / 3f -> switchPageBy(1)
                     else -> toggleUiVisibility()
                 }
             } else {
@@ -735,15 +774,19 @@ class ReaderActivity :
             true
         } else {
             val panel = panelGuide
-            if (panel == null) {
-                controlDelegate.onGridTouch(area)
-            } else {
-                val delta = area.panelStepDelta(isPanelReadingRightToLeft())
-                if (delta == null) {
-                    controlDelegate.onGridTouch(area)
-                } else {
-                    panel.step(delta)
+            val bubble = bubbleGuide
+            val navigationDelta = area.navigationDelta()
+            when {
+                panel != null && navigationDelta != null -> {
+                    panel.step(navigationDelta)
                     true
+                }
+                bubble != null && navigationDelta != null -> {
+                    bubble.step(navigationDelta)
+                    true
+                }
+                else -> controlDelegate.onGridTouch(area) { configuredDelta ->
+                    switchPageBy(navigationDelta ?: configuredDelta)
                 }
             }
         }
@@ -1338,6 +1381,11 @@ class ReaderActivity :
         val (previous: ReaderUiState?, uiState: ReaderUiState?) = pair
         if (previous?.currentPage != uiState?.currentPage || previous?.chapter?.id != uiState?.chapter?.id) {
             syncPanelStepping()
+            syncBubbleStepping()
+        }
+        if (previous?.chapter?.id != uiState?.chapter?.id) {
+            val manga = viewModel.getMangaOrNull()
+            bubbleGuide?.reset(uiState?.chapter?.id, readerMode, manga?.tags)
         }
         title = uiState?.mangaName ?: getString(R.string.loading_)
         viewBinding.infoBar.update(uiState)

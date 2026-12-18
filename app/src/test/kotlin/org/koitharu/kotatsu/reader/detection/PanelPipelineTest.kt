@@ -4,12 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.koitharu.kotatsu.reader.domain.TapGridArea
-import org.koitharu.kotatsu.reader.domain.panelStepDelta
+import org.koitharu.kotatsu.reader.domain.navigationDelta
 
 class PanelPipelineTest {
 
 	@Test
-	fun `empty detections leave page navigation to the reader`() {
+	fun `empty detections use Chika whole-page fallback planning`() {
 		val result = PanelPipeline.zoomRegions(
 			panels = emptyList(),
 			bubbles = emptyList(),
@@ -18,14 +18,12 @@ class PanelPipelineTest {
 			rightToLeft = true,
 		)
 
-		assertTrue(result.isEmpty())
+		assertTrue(result.size >= 2)
 	}
 
 	@Test
-	fun `panel tap direction follows manga and comic reading order`() {
-		assertEquals(1, TapGridArea.CENTER_LEFT.panelStepDelta(rightToLeft = true))
-		assertEquals(-1, TapGridArea.CENTER_RIGHT.panelStepDelta(rightToLeft = true))
-		assertEquals(-1, TapGridArea.CENTER_LEFT.panelStepDelta(rightToLeft = false))
-		assertEquals(1, TapGridArea.CENTER_RIGHT.panelStepDelta(rightToLeft = false))
+	fun `right side advances and left side goes back in either reading direction`() {
+		assertEquals(-1, TapGridArea.CENTER_LEFT.navigationDelta())
+		assertEquals(1, TapGridArea.CENTER_RIGHT.navigationDelta())
 	}
 }

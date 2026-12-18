@@ -1055,13 +1055,15 @@
     <string name="double_tap_zoom_fill">Fill screen</string>
     <string name="reader_manual_zoom">Manual pinch and double-tap zoom</string>
     <string name="reader_manual_zoom_summary">Allow pinch-to-zoom, double-tap zoom, and panning while zoomed.</string>
-    <string name="speech_bubble_zoom">Seeneva Speech Bubble Zoom</string>
+    <string name="speech_bubble_zoom">Tap-to-Zoom Speech Bubble</string>
     <string name="bubble_zoom_level_1_5x" translatable="false">1.5x</string>
     <string name="bubble_zoom_level_2x" translatable="false">2x</string>
     <string name="bubble_zoom_level_3x" translatable="false">3x</string>
     <string name="bubble_zoom_level_full_width">Full width</string>
-    <string name="panel_stepping">Chika Panel-by-Panel Stepping</string>
-    <string name="panel_stepping_summary">Tap the left side to advance in right-to-left manga, or the right side in left-to-right comics. Tap past the last or first panel to turn the page.</string>
+    <string name="panel_stepping">Chika Panel-by-Panel Reading</string>
+    <string name="panel_stepping_summary">Use Chika panel detection and animated zoom-pan. Mutually exclusive with bubble stepping. Tap right to advance and left to go back.</string>
+    <string name="sequential_bubble_stepping">Sequential Speech-Bubble Stepping</string>
+    <string name="sequential_bubble_stepping_summary">Mutually exclusive with panel reading. Keep the page at fit-to-screen and pop out bubbles in reading order. Tap right to advance and left to go back; advancing past the last bubble turns the page.</string>
     <string name="guided_previous">Previous bubble or page</string>
     <string name="guided_next">Next bubble or page</string>
     <string name="guided_position">%1$s/%2$s</string>
@@ -1070,7 +1072,7 @@
     <string name="speech_bubble_size">Speech balloon zoom level</string>
     <string name="bubble_size_small">Small</string>
     <string name="bubble_size_large">Large</string>
-    <string name="bubble_zoom_summary">Tap or hold a detected speech bubble to zoom in; choose a zoom level below, up to full screen. Replaces long-tap actions.</string>
+    <string name="bubble_zoom_summary">Tap a speech bubble to pop it out at any time. Choose a zoom level below, up to full screen.</string>
     <string name="bubble_zoom_grid_explanation">Turn off %1$s to use long tap actions again. Your saved actions will be restored.</string>
     <string name="rotate_wide_pages">Fit wide pages</string>
     <string name="rotate_wide_pages_summary">Make double-page spreads in paged mode fill a portrait screen</string>
