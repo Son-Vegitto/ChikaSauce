@@ -26,6 +26,7 @@ import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.doOnPageChanged
 import org.koitharu.kotatsu.core.util.ext.findCurrentViewHolder
 import org.koitharu.kotatsu.core.util.ext.hapticFeedback
+import org.koitharu.kotatsu.core.util.ext.isAnimationsEnabled
 import org.koitharu.kotatsu.core.util.ext.observe
 import org.koitharu.kotatsu.core.util.ext.recyclerView
 import org.koitharu.kotatsu.core.util.ext.resetTransformations
@@ -37,6 +38,7 @@ import org.koitharu.kotatsu.reader.ui.pager.standard.PageAnimTransformer
 import org.koitharu.kotatsu.reader.ui.pager.standard.PageHolder
 import org.koitharu.kotatsu.reader.ui.pager.standard.PagerEventSupplier
 import org.koitharu.kotatsu.reader.ui.pager.standard.PagesAdapter
+import org.koitharu.kotatsu.reader.ui.pager.standard.SimulationPageTransformer
 import javax.inject.Inject
 import kotlin.math.absoluteValue
 import kotlin.math.sign
@@ -92,19 +94,8 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 		}
 		readerAdapter?.onPageShown = ::updateSpread
 
-		viewModel.pageAnimation.observe(viewLifecycleOwner) {
-			val transformer = when (it) {
-				ReaderAnimation.NONE -> NoAnimPageTransformer(binding.pager.orientation)
-				ReaderAnimation.DEFAULT -> null
-				ReaderAnimation.ADVANCED -> onCreateAdvancedTransformer()
-			}
-			binding.pager.setPageTransformer(transformer)
-			if (transformer == null) {
-				binding.pager.recyclerView?.children?.forEach { view ->
-					view.resetTransformations()
-				}
-			}
-		}
+		viewModel.pageAnimation.observe(viewLifecycleOwner) { updatePageTransformer() }
+		viewModel.isReaderPageTurnSimulationEnabled.observe(viewLifecycleOwner) { updatePageTransformer() }
 		viewModel.readerSettingsProducer.map { it.isSplitWideEnabled }.distinctUntilChanged()
 			.observe(viewLifecycleOwner) { isSplit ->
 				if (!isSplit) readerAdapter?.clearSplits()
@@ -124,6 +115,12 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 
 	override fun onZoomOut() {
 		(viewBinding?.pager?.findCurrentViewHolder() as? PageHolder)?.onZoomOut()
+	}
+
+	override fun isAnimationEnabled(): Boolean {
+		val isSimulationEnabled = viewBinding?.pager?.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
+			viewModel.isReaderPageTurnSimulationEnabled.value
+		return (isSimulationEnabled && context?.isAnimationsEnabled == true) || super.isAnimationEnabled()
 	}
 
 	override fun toggleWholeSpread() {
@@ -255,6 +252,26 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	}
 
 	protected open fun onCreateAdvancedTransformer(): PageTransformer = PageAnimTransformer()
+
+	private fun updatePageTransformer() {
+		val pager = viewBinding?.pager ?: return
+		val transformer = when {
+			pager.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
+				viewModel.isReaderPageTurnSimulationEnabled.value -> SimulationPageTransformer()
+			viewModel.pageAnimation.value == ReaderAnimation.NONE -> NoAnimPageTransformer(pager.orientation)
+			viewModel.pageAnimation.value == ReaderAnimation.DEFAULT -> null
+			else -> onCreateAdvancedTransformer()
+		}
+		pager.setPageTransformer(transformer)
+		if (transformer !is SimulationPageTransformer) {
+			pager.recyclerView?.children?.forEach { SimulationPageTransformer.clearCurlShadow(it) }
+		}
+		if (transformer == null) {
+			pager.recyclerView?.children?.forEach { view ->
+				view.resetTransformations()
+			}
+		}
+	}
 
 	protected open fun onInitPager(pager: ViewPager2) {
 		pager.offscreenPageLimit = 2

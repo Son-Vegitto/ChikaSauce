@@ -688,6 +688,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	val readerAnimation: ReaderAnimation
 		get() = prefs.getEnumValue(KEY_READER_ANIMATION, ReaderAnimation.DEFAULT)
 
+	val isReaderPageTurnSimulationEnabled: Boolean
+		get() = prefs.getBoolean(KEY_READER_PAGE_TURN_SIMULATION, false)
+
 	val readerBackground: ReaderBackground
 		get() = prefs.getEnumValue(KEY_READER_BACKGROUND, ReaderBackground.DEFAULT)
 
@@ -1642,6 +1645,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_FEED_UNREAD_ONLY = "feed_unread_only"
 		const val KEY_TRACKER_DOWNLOAD = "tracker_download"
 		const val KEY_READER_ANIMATION = "reader_animation2"
+		const val KEY_READER_PAGE_TURN_SIMULATION = "reader_page_turn_simulation"
 		const val KEY_READER_CONTROLS = "reader_controls_order"
 		private const val KEY_READER_CONTROLS_LEGACY = "reader_controls"
 		const val KEY_READER_MODE = "reader_mode"

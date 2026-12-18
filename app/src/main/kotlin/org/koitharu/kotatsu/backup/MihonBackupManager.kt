@@ -34,6 +34,7 @@ import org.koitharu.kotatsu.core.db.entity.ChapterEntity
 import org.koitharu.kotatsu.core.db.entity.MangaEntity
 import org.koitharu.kotatsu.core.db.entity.TagEntity
 import org.koitharu.kotatsu.core.exceptions.BadBackupFormatException
+import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.SourceSettings
 import org.koitharu.kotatsu.favourites.data.FavouriteCategoryEntity
 import org.koitharu.kotatsu.favourites.data.FavouriteEntity
@@ -510,6 +511,9 @@ class MihonBackupManager @Inject constructor(
     private fun restorePreferences(preferences: List<MihonBackupPreference>) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         prefs.edit {
+            if (preferences.none { it.key == AppSettings.KEY_READER_PAGE_TURN_SIMULATION }) {
+                putBoolean(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, false)
+            }
             preferences.forEach { pref ->
                 when (val value = pref.value) {
                     is MihonBooleanPreferenceValue -> putBoolean(pref.key, value.value)

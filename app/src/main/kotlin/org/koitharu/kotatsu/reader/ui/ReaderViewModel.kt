@@ -186,6 +186,12 @@ class ReaderViewModel @Inject constructor(
         valueProducer = { readerAnimation },
     )
 
+    val isReaderPageTurnSimulationEnabled = settings.observeAsStateFlow(
+        scope = viewModelScope + Dispatchers.Default,
+        key = AppSettings.KEY_READER_PAGE_TURN_SIMULATION,
+        valueProducer = { this.isReaderPageTurnSimulationEnabled },
+    )
+
     val isInfoBarEnabled = settings.observeAsStateFlow(
         scope = viewModelScope + Dispatchers.Default,
         key = AppSettings.KEY_READER_BAR,

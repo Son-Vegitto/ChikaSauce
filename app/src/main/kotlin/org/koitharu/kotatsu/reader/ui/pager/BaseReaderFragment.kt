@@ -100,7 +100,7 @@ abstract class BaseReaderFragment<B : ViewBinding> : BaseFragment<B>(), ZoomCont
 		}
 	}
 
-	protected fun isAnimationEnabled(): Boolean {
+	protected open fun isAnimationEnabled(): Boolean {
 		return context?.isAnimationsEnabled == true && viewModel.pageAnimation.value != ReaderAnimation.NONE
 	}
 

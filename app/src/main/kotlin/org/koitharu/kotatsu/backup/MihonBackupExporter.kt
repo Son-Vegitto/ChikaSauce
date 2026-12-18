@@ -2,6 +2,7 @@ package org.koitharu.kotatsu.backup
 
 import android.content.Context
 import android.net.Uri
+import androidx.preference.PreferenceManager
 import dagger.Reusable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -15,11 +16,14 @@ import org.koitharu.kotatsu.backup.model.MihonBackupCategory
 import org.koitharu.kotatsu.backup.model.MihonBackupChapter
 import org.koitharu.kotatsu.backup.model.MihonBackupHistory
 import org.koitharu.kotatsu.backup.model.MihonBackupManga
+import org.koitharu.kotatsu.backup.model.MihonBackupPreference
 import org.koitharu.kotatsu.backup.model.MihonBackupSource
+import org.koitharu.kotatsu.backup.model.MihonBooleanPreferenceValue
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.db.entity.ChapterEntity
 import org.koitharu.kotatsu.core.db.entity.MangaEntity
 import org.koitharu.kotatsu.core.db.entity.TagEntity
+import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.history.data.HistoryEntity
 import org.koitharu.kotatsu.mihon.MihonExtensionManager
 import org.koitharu.kotatsu.reader.ui.ReaderState
@@ -103,6 +107,15 @@ class MihonBackupExporter @Inject constructor(
 
 		val backup = MihonBackup(
 			backupManga = manga,
+			backupPreferences = listOf(
+				MihonBackupPreference(
+					key = AppSettings.KEY_READER_PAGE_TURN_SIMULATION,
+					value = MihonBooleanPreferenceValue(
+						PreferenceManager.getDefaultSharedPreferences(context)
+							.getBoolean(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, false),
+					),
+				),
+			),
 			backupCategories = categories.mapIndexed { index, category ->
 				MihonBackupCategory(
 					name = category.title,

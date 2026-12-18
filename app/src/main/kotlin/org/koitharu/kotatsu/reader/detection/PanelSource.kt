@@ -7,7 +7,7 @@ import android.graphics.Bitmap
  * [NoopPanelSource] (whole page only).
  *
  * Returns panels in reading order, normalized to `[0, 1]`. An empty result means detection failed
- * or found no panels, so the reader should use normal page navigation.
+ * or found no panels; guided panel reading can then use its quadrant fallback.
  */
 interface PanelSource {
     fun detect(page: Bitmap, rightToLeft: Boolean = false): List<Panel>

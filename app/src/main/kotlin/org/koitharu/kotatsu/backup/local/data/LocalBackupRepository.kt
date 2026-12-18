@@ -502,6 +502,7 @@ class LocalBackupRepository @Inject constructor(
 			// Device-bound keys (folders, installers) from older backups would point at nothing here.
 			map.keys.removeAll(AppSettings.SENSITIVE_BACKUP_KEYS)
 			map.keys.removeAll(AppSettings.BACKUP_LOCAL_KEYS)
+			map.putIfAbsent(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, BackupPrimitive.BoolValue(false))
 			settings.upsertAll(map.toRawMap())
 		}.let { CompositeResult.EMPTY + it }
 	}

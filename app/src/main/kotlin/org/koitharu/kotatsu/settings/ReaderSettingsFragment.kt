@@ -132,6 +132,7 @@ private fun ReaderScreen(
 	var readerTapsLtr by rememberBooleanPref(AppSettings.KEY_READER_CONTROL_LTR, false)
 	var readerVolumeButtons by rememberBooleanPref(AppSettings.KEY_READER_VOLUME_BUTTONS, false)
 	var readerNavigationInverted by rememberBooleanPref(AppSettings.KEY_READER_NAVIGATION_INVERTED, false)
+	var readerPageTurnSimulation by rememberBooleanPref(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, false)
 	var readerAnimation by rememberStringPref(AppSettings.KEY_READER_ANIMATION, ReaderAnimation.DEFAULT.name)
 	var webtoonPullGesture by rememberBooleanPref(AppSettings.KEY_WEBTOON_PULL_GESTURE, false)
 	var enhancedColors by rememberBooleanPref(AppSettings.KEY_32BIT_COLOR, false)
@@ -466,6 +467,16 @@ private fun ReaderScreen(
 						onValueChange = { readerAnimation = it },
 						icon = R.drawable.ic_play,
 						
+						shape = pos.shape,
+					)
+				}
+				item { pos ->
+					SwitchSettingsItem(
+						title = stringResource(R.string.reader_page_turn_simulation),
+						subtitle = stringResource(R.string.reader_page_turn_simulation_summary),
+						checked = readerPageTurnSimulation,
+						onCheckedChange = { readerPageTurnSimulation = it },
+						icon = R.drawable.ic_play,
 						shape = pos.shape,
 					)
 				}

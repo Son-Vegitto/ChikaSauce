@@ -123,6 +123,8 @@
     <string name="text_local_holder_primary">Save something first</string>
     <string name="text_local_holder_secondary">Save something from an online catalog or import it from a file.</string>
     <string name="pages_animation">Page animation</string>
+    <string name="reader_page_turn_simulation">Realistic page turn</string>
+    <string name="reader_page_turn_simulation_summary">Use a simulated page curl when turning pages</string>
     <string name="manga_save_location">Downloads folder</string>
     <string name="not_available">Not available</string>
     <string name="cannot_find_available_storage">No available storage</string>

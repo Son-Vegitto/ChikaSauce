@@ -37,6 +37,9 @@ import org.koitharu.kotatsu.core.util.ext.setContentDescriptionAndTooltip
 import org.koitharu.kotatsu.databinding.ViewGuidedReadingBinding
 import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.reader.detection.Panel
+import org.koitharu.kotatsu.reader.detection.hasSingleFullPagePanel
+import org.koitharu.kotatsu.reader.detection.needsPanelQuadrantFallback
+import org.koitharu.kotatsu.reader.detection.panelQuadrants
 import org.koitharu.kotatsu.reader.detection.PanelSource
 import org.koitharu.kotatsu.reader.ui.pager.webtoon.WebtoonImageView
 import kotlin.math.abs
@@ -468,8 +471,16 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 					val center = image.getCenter() ?: continue
 					restingStates[image] =
 						PanelRestingState(page.imageScale, center, image.maxScale, image.panLimit)
-					val panels = page.identity?.let(panelCache::remove) ?: scanPanels(page, rtl) ?: continue
-					result += page.toPanelStops(panels, space)
+					val panels = page.identity?.let(panelCache::remove) ?: scanPanels(page, rtl)
+					val hasSpeechBubbles = panels.isNullOrEmpty() ||
+						hasSingleFullPagePanel(panels) ||
+						scanSpeechBubbles(page, rtl) != false
+					val stops = if (needsPanelQuadrantFallback(panels.orEmpty(), hasSpeechBubbles)) {
+						panelQuadrants(rtl)
+					} else {
+						panels.orEmpty()
+					}
+					result += page.toPanelStops(stops, space)
 				}
 				stops = result
 				job = null
@@ -500,6 +511,24 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				withContext(worker) { detector.detect(bitmap, rtl) }
 			} finally {
 				bitmap.recycle()
+			}
+		}
+
+		private suspend fun scanSpeechBubbles(page: Page, rtl: Boolean): Boolean? {
+			val patch = RectF(page.fullBounds)
+			if (patch.width() < 50f || patch.height() < 30f) return null
+			val scale = minOf(2f, 1280f / patch.width(), 1280f / patch.height())
+			val width = ceil(patch.width() * scale).toInt()
+			val height = ceil(patch.height() * scale).toInt()
+			val pixels = listOf(page).sample(patch, scale, width, height) ?: return null
+			return withContext(worker) {
+				GuidedPage(pixels, width, height).scan(
+					order = if (rtl) BubbleOrder.RTL else BubbleOrder.LTR,
+					fits = { it.width < width * 0.92f && it.height < 1200 },
+					memory = LetterBank(),
+				) {
+					ensureActive()
+				}.isNotEmpty()
 			}
 		}
 
