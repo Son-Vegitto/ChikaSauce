@@ -95,7 +95,7 @@
 			android:enabled="true"
 			android:exported="true"
 			android:icon="@mipmap/ic_launcher"
-			android:roundIcon="@mipmap/ic_launcher"
+			android:roundIcon="@mipmap/ic_launcher_round"
 			android:targetActivity="org.koitharu.kotatsu.main.ui.MainActivity">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
