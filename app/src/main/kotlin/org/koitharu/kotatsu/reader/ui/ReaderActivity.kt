@@ -583,7 +583,7 @@ class ReaderActivity :
         syncPanelStepping()
         syncBubbleStepping()
         val manga = viewModel.getMangaOrNull()
-        bubbleGuide?.reset(viewModel.getCurrentPage()?.chapterId, mode, manga?.tags)
+        bubbleGuide?.reset(viewModel.getCurrentState()?.chapterId, mode, manga?.tags)
         invalidateOptionsMenu()
         if (viewBinding.appbarTop.isVisible) {
             lifecycle.postDelayed(TimeUnit.SECONDS.toMillis(1), hideUiRunnable)
@@ -669,7 +669,7 @@ class ReaderActivity :
             },
         )
         val manga = viewModel.getMangaOrNull()
-        guide.reset(viewModel.getCurrentPage()?.chapterId, readerMode, manga?.tags)
+        guide.reset(viewModel.getCurrentState()?.chapterId, readerMode, manga?.tags)
         bubbleGuide = guide
     }
 
