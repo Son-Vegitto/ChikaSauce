@@ -20,6 +20,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ancestors
 import androidx.core.view.descendants
 import androidx.core.view.isVisible
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -307,6 +308,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 	private data class PanelRestingState(
 		val scale: Float,
 		val center: PointF,
+		val maxScale: Float,
+		val panLimit: Int,
 	)
 
 	/** Camera stepping through ML-detected panels on the visible page(s). */
@@ -356,18 +359,30 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		private fun restoreOverview() {
 			restingStates.forEach { (image, resting) ->
-				if (image.isReady && image.isShown) {
-					image.animateScaleAndCenter(resting.scale, resting.center)?.withDuration(360)?.start()
-				}
+				animateToResting(image, resting)
 			}
 		}
 
 		private fun restoreOriginalState() {
 			originalStates.forEach { (image, resting) ->
-				if (image.isReady && image.isShown) {
-					image.animateScaleAndCenter(resting.scale, resting.center)?.withDuration(360)?.start()
-				}
+				animateToResting(image, resting)
 			}
+		}
+
+		private fun animateToResting(image: SubsamplingScaleImageView, resting: PanelRestingState) {
+			restoreConstraints(image, resting)
+			if (!image.isReady || !image.isShown) {
+				return
+			}
+			image.animateScaleAndCenter(resting.scale, resting.center)
+				?.withDuration(360)
+				?.withInterpolator(FastOutSlowInInterpolator())
+				?.start()
+		}
+
+		private fun restoreConstraints(image: SubsamplingScaleImageView, resting: PanelRestingState) {
+			image.maxScale = resting.maxScale
+			image.panLimit = resting.panLimit
 		}
 
 		private fun move(delta: Int) {
@@ -393,8 +408,11 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			}
 			val stop = stops[next - 1]
 			if (!stop.image.isReady || !stop.image.isShown) return
+			stop.image.maxScale = maxOf(restingStates[stop.image]?.maxScale ?: stop.image.maxScale, stop.targetScale)
+			stop.image.panLimit = SubsamplingScaleImageView.PAN_LIMIT_OUTSIDE
 			stop.image.animateScaleAndCenter(stop.targetScale, stop.center)
 				?.withDuration(360)
+				?.withInterpolator(FastOutSlowInInterpolator())
 				?.start()
 			index = next
 		}
@@ -421,7 +439,10 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				for (page in current) {
 					val image = page.image
 					val center = image.getCenter() ?: continue
-					originalStates.putIfAbsent(image, PanelRestingState(page.imageScale, center))
+					originalStates.putIfAbsent(
+						image,
+						PanelRestingState(page.imageScale, center, image.maxScale, image.panLimit),
+					)
 					val rotated = image.orientation == SubsamplingScaleImageView.ORIENTATION_90 ||
 						image.orientation == SubsamplingScaleImageView.ORIENTATION_270
 					val shownWidth = (if (rotated) image.sHeight else image.sWidth).toFloat()
@@ -429,7 +450,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 					if (shownWidth <= 0f || shownHeight <= 0f) continue
 					val fitScale = minOf(image.width / shownWidth, image.height / shownHeight)
 					val fitCenter = PointF(image.sWidth / 2f, image.sHeight / 2f)
-					restingStates[image] = PanelRestingState(fitScale, fitCenter)
+					restingStates[image] = PanelRestingState(fitScale, fitCenter, image.maxScale, image.panLimit)
 					image.setScaleAndCenter(fitScale, fitCenter)
 				}
 				delay(160)
@@ -445,7 +466,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				for (page in scannablePages) {
 					val image = page.image
 					val center = image.getCenter() ?: continue
-					restingStates[image] = PanelRestingState(page.imageScale, center)
+					restingStates[image] =
+						PanelRestingState(page.imageScale, center, image.maxScale, image.panLimit)
 					val panels = page.identity?.let(panelCache::remove) ?: scanPanels(page, rtl) ?: continue
 					result += page.toPanelStops(panels, space)
 				}
@@ -483,6 +505,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		private fun Page.toPanelStops(panels: List<Panel>, space: RectF): List<PanelStop> {
 			val result = ArrayList<PanelStop>(panels.size)
+			val rootLocation = IntArray(2)
+			root.getLocationOnScreen(rootLocation)
 			for (panel in panels) {
 				val box = RectF(
 					fullBounds.left + panel.left * fullBounds.width(),
@@ -495,13 +519,25 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 					(box.centerX() - left) / scale,
 					(box.centerY() - top) / scale,
 				) ?: continue
-				val targetScale = (
+				val imageCenter = image.getCenter() ?: continue
+				val roomCenter = image.viewToSourceCoord(
+					(rootLocation[0] + space.centerX() - left) / scale,
+					(rootLocation[1] + space.centerY() - top) / scale,
+				) ?: continue
+				val targetScale = maxOf(
+					image.minScale,
 					imageScale * minOf(
 						space.width() * 0.98f / box.width(),
 						space.height() * 0.98f / box.height(),
-					)
-				).coerceIn(image.minScale, image.maxScale)
-				result += PanelStop(image, sourceCenter, targetScale)
+					),
+				)
+				val centeredSource = centerPanelInViewport(
+					panelCenter = PanelSourcePoint(sourceCenter.x, sourceCenter.y),
+					imageCenter = PanelSourcePoint(imageCenter.x, imageCenter.y),
+					viewportCenter = PanelSourcePoint(roomCenter.x, roomCenter.y),
+					scaleRatio = imageScale / targetScale,
+				)
+				result += PanelStop(image, PointF(centeredSource.x, centeredSource.y), targetScale)
 			}
 			return result
 		}
