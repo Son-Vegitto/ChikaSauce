@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">இயல்பு</string>
     <string name="double_tap_zoom_fill">திரை நிரப்பு</string>
     <string name="speech_bubble_zoom">உரையாடல் குமிழி பெரிதாக்கம்</string>
-    <string name="guided_reading">வழிகாட்டு வாசிப்பு</string>
-    <string name="guided_hint">வாசிப்பு வரிசையில் உரையாடல் குமிழி வழியாகச் செல்லுங்கள். சோதனை வசதி என்பதால் எப்போதும் துல்லியமாக இருக்காது</string>
     <string name="guided_previous">முந்தைய குமிழி அல்லது பக்கம்</string>
     <string name="guided_next">அடுத்த குமிழி அல்லது பக்கம்</string>
     <string name="guided_position">%1$s/%2$s</string>

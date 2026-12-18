@@ -1020,8 +1020,6 @@
     <string name="double_tap_zoom_standard">標準</string>
     <string name="double_tap_zoom_fill">画面いっぱい</string>
     <string name="speech_bubble_zoom">吹き出しズーム</string>
-    <string name="guided_reading">ガイド読書</string>
-    <string name="guided_hint">読む順番に沿って吹き出しを1つずつ表示します（実験的機能のため精度が完全でない場合があります）</string>
     <string name="guided_previous">前の吹き出し／ページ</string>
     <string name="guided_next">次の吹き出し／ページ</string>
     <string name="guided_position">%1$s/%2$s</string>

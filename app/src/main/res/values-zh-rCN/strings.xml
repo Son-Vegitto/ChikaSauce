@@ -1020,8 +1020,6 @@
     <string name="double_tap_zoom_standard">标准</string>
     <string name="double_tap_zoom_fill">铺满屏幕</string>
     <string name="speech_bubble_zoom">对话气泡放大</string>
-    <string name="guided_reading">引导阅读</string>
-    <string name="guided_hint">按阅读顺序逐步聚焦对话气泡。此功能尚处于实验阶段，识别结果未必完全准确</string>
     <string name="guided_previous">上一个气泡或上一页</string>
     <string name="guided_next">下一个气泡或下一页</string>
     <string name="guided_position">%1$s/%2$s</string>

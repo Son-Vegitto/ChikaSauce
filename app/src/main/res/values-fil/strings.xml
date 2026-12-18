@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Standard</string>
     <string name="double_tap_zoom_fill">Punuin ang screen</string>
     <string name="speech_bubble_zoom">Zoom sa speech bubble</string>
-    <string name="guided_reading">Guided reading</string>
-    <string name="guided_hint">Isa-isang daanan ang mga speech bubble sa tamang ayos ng pagbabasa. Eksperimental pa ito, kaya hindi laging eksakto</string>
     <string name="guided_previous">Nakaraang bubble o pahina</string>
     <string name="guided_next">Susunod na bubble o pahina</string>
     <string name="guided_position">%1$s/%2$s</string>

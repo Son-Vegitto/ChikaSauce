@@ -1028,8 +1028,6 @@
     <string name="double_tap_zoom_standard">Standard</string>
     <string name="double_tap_zoom_fill">Penuhi skrin</string>
     <string name="speech_bubble_zoom">Zum buih dialog</string>
-    <string name="guided_reading">Bacaan berpandu</string>
-    <string name="guided_hint">Lompat dari satu buih dialog ke buih seterusnya mengikut susunan bacaan. Eksperimental, jadi mungkin tidak sentiasa tepat</string>
     <string name="guided_previous">Buih atau halaman sebelumnya</string>
     <string name="guided_next">Buih atau halaman seterusnya</string>
     <string name="guided_position">%1$s/%2$s</string>

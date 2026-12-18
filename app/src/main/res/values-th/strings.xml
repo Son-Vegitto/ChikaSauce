@@ -1028,8 +1028,6 @@
     <string name="double_tap_zoom_standard">มาตรฐาน</string>
     <string name="double_tap_zoom_fill">เต็มหน้าจอ</string>
     <string name="speech_bubble_zoom">ซูมบอลลูนคำพูด</string>
-    <string name="guided_reading">อ่านตามบอลลูนคำพูด</string>
-    <string name="guided_hint">เลื่อนอ่านทีละบอลลูนคำพูดตามลำดับ (ฟีเจอร์ทดลอง อาจไม่แม่นยำเสมอไป)</string>
     <string name="guided_previous">บอลลูนหรือหน้าก่อนหน้า</string>
     <string name="guided_next">บอลลูนหรือหน้าถัดไป</string>
     <string name="guided_position">%1$s/%2$s</string>

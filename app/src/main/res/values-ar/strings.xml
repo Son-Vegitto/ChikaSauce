@@ -1055,8 +1055,6 @@
     <string name="double_tap_zoom_standard">قياسي</string>
     <string name="double_tap_zoom_fill">ملء الشاشة</string>
     <string name="speech_bubble_zoom">تكبير فقاعات الحوار</string>
-    <string name="guided_reading">القراءة الموجَّهة</string>
-    <string name="guided_hint">التنقل بين فقاعات الحوار بترتيب القراءة. ميزة تجريبية قد لا تكون دقيقة دائمًا</string>
     <string name="guided_previous">الفقاعة أو الصفحة السابقة</string>
     <string name="guided_next">الفقاعة أو الصفحة التالية</string>
     <string name="guided_position">%1$s/%2$s</string>

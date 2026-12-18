@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Padrão</string>
     <string name="double_tap_zoom_fill">Preencher tela</string>
     <string name="speech_bubble_zoom">Zoom em balão de fala</string>
-    <string name="guided_reading">Leitura guiada</string>
-    <string name="guided_hint">Avance pelos balões de fala na ordem de leitura. Recurso experimental, pode não acertar sempre</string>
     <string name="guided_previous">Balão ou página anterior</string>
     <string name="guided_next">Próximo balão ou página</string>
     <string name="guided_position">%1$s/%2$s</string>

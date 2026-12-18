@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Standard</string>
     <string name="double_tap_zoom_fill">Bildschirm füllen</string>
     <string name="speech_bubble_zoom">Sprechblasen-Zoom</string>
-    <string name="guided_reading">Geführtes Lesen</string>
-    <string name="guided_hint">Springe in Lesereihenfolge von Sprechblase zu Sprechblase. Experimentell – nicht immer perfekt</string>
     <string name="guided_previous">Vorherige Blase oder Seite</string>
     <string name="guided_next">Nächste Blase oder Seite</string>
     <string name="guided_position">%1$s/%2$s</string>

@@ -1032,8 +1032,6 @@
     <string name="double_tap_zoom_standard">استاندارد</string>
     <string name="double_tap_zoom_fill">پر کردن صفحه</string>
     <string name="speech_bubble_zoom">بزرگ‌نمایی حباب گفتگو</string>
-    <string name="guided_reading">مطالعهٔ هدایت‌شده</string>
-    <string name="guided_hint">جابه‌جایی گام‌به‌گام بین حباب‌های گفتگو به ترتیب خواندن. آزمایشی است و ممکن است همیشه دقیق نباشد</string>
     <string name="guided_previous">حباب یا صفحهٔ قبل</string>
     <string name="guided_next">حباب یا صفحهٔ بعد</string>
     <string name="guided_position">%1$s/%2$s</string>

@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">स्टैंडर्ड</string>
     <string name="double_tap_zoom_fill">स्क्रीन भरें</string>
     <string name="speech_bubble_zoom">स्पीच बबल ज़ूम</string>
-    <string name="guided_reading">गाइडेड रीडिंग</string>
-    <string name="guided_hint">पढ़ने के क्रम में स्पीच बबल के बीच आगे बढ़ें। यह प्रयोगात्मक है, इसलिए हमेशा सटीक नहीं होगा</string>
     <string name="guided_previous">पिछला बबल या पेज</string>
     <string name="guided_next">अगला बबल या पेज</string>
     <string name="guided_position">%1$s/%2$s</string>

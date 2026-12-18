@@ -1028,8 +1028,6 @@
     <string name="double_tap_zoom_standard">기본</string>
     <string name="double_tap_zoom_fill">화면 채우기</string>
     <string name="speech_bubble_zoom">말풍선 확대</string>
-    <string name="guided_reading">가이드 읽기</string>
-    <string name="guided_hint">읽기 순서에 맞춰 말풍선별로 이동해요. 실험적 기능이므로 항상 정확하지 않을 수 있어요</string>
     <string name="guided_previous">이전 말풍선 또는 페이지</string>
     <string name="guided_next">다음 말풍선 또는 페이지</string>
     <string name="guided_position">%1$s/%2$s</string>

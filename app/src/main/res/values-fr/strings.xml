@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Standard</string>
     <string name="double_tap_zoom_fill">Remplir l\'écran</string>
     <string name="speech_bubble_zoom">Zoom sur les bulles</string>
-    <string name="guided_reading">Lecture guidée</string>
-    <string name="guided_hint">Parcourir les bulles dans l\'ordre de lecture. Expérimental, peut parfois se tromper</string>
     <string name="guided_previous">Bulle ou page précédente</string>
     <string name="guided_next">Bulle ou page suivante</string>
     <string name="guided_position">%1$s/%2$s</string>

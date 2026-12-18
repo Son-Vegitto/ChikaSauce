@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Estándar</string>
     <string name="double_tap_zoom_fill">Llenar pantalla</string>
     <string name="speech_bubble_zoom">Zoom en globos de diálogo</string>
-    <string name="guided_reading">Lectura guiada</string>
-    <string name="guided_hint">Avanza por los globos de diálogo en orden de lectura. Es experimental y puede fallar en algunas viñetas</string>
     <string name="guided_previous">Globo o página anterior</string>
     <string name="guided_next">Globo o página siguiente</string>
     <string name="guided_position">%1$s/%2$s</string>

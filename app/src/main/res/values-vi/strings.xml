@@ -1028,8 +1028,6 @@
     <string name="double_tap_zoom_standard">Tiêu chuẩn</string>
     <string name="double_tap_zoom_fill">Lấp đầy màn hình</string>
     <string name="speech_bubble_zoom">Phóng to bong bóng thoại</string>
-    <string name="guided_reading">Đọc dẫn hướng</string>
-    <string name="guided_hint">Đi qua từng bong bóng thoại theo thứ tự đọc. Tính năng thử nghiệm nên đôi khi chưa thật chính xác</string>
     <string name="guided_previous">Bong bóng hoặc trang trước</string>
     <string name="guided_next">Bong bóng hoặc trang sau</string>
     <string name="guided_position">%1$s/%2$s</string>

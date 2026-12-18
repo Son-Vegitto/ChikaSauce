@@ -1028,8 +1028,6 @@
     <string name="double_tap_zoom_standard">標準</string>
     <string name="double_tap_zoom_fill">填滿螢幕</string>
     <string name="speech_bubble_zoom">對話框放大</string>
-    <string name="guided_reading">導覽閱讀</string>
-    <string name="guided_hint">依閱讀順序逐一跳轉對話框。此為實驗性功能，準確度可能有限</string>
     <string name="guided_previous">上一個對話框或上一頁</string>
     <string name="guided_next">下一個對話框或下一頁</string>
     <string name="guided_position">%1$s/%2$s</string>

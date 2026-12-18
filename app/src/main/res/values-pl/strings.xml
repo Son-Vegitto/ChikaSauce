@@ -1049,8 +1049,6 @@
     <string name="double_tap_zoom_standard">Standardowe</string>
     <string name="double_tap_zoom_fill">Wypełnij ekran</string>
     <string name="speech_bubble_zoom">Powiększanie dymków</string>
-    <string name="guided_reading">Czytanie z prowadzeniem</string>
-    <string name="guided_hint">Przechodź kolejno między dymkami dialogowymi. Funkcja eksperymentalna, więc nie zawsze działa idealnie</string>
     <string name="guided_previous">Poprzedni dymek lub strona</string>
     <string name="guided_next">Następny dymek lub strona</string>
     <string name="guided_position">%1$s/%2$s</string>

@@ -1020,8 +1020,6 @@
     <string name="double_tap_zoom_standard">Standar</string>
     <string name="double_tap_zoom_fill">Penuhi layar</string>
     <string name="speech_bubble_zoom">Zoom balon dialog</string>
-    <string name="guided_reading">Baca terpandu</string>
-    <string name="guided_hint">Telusuri balon dialog sesuai urutan baca. Fitur eksperimental, jadi tidak selalu akurat</string>
     <string name="guided_previous">Balon atau halaman sebelumnya</string>
     <string name="guided_next">Balon atau halaman berikutnya</string>
     <string name="guided_position">%1$s/%2$s</string>

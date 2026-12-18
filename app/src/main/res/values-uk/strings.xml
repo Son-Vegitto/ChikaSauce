@@ -1049,8 +1049,6 @@
     <string name="double_tap_zoom_standard">Стандартно</string>
     <string name="double_tap_zoom_fill">На весь екран</string>
     <string name="speech_bubble_zoom">Збільшення хмаринок</string>
-    <string name="guided_reading">Покрокове читання</string>
-    <string name="guided_hint">Переходьте між хмаринками тексту в порядку читання. Експериментальна функція — іноді може помилятися</string>
     <string name="guided_previous">Попередня хмаринка чи сторінка</string>
     <string name="guided_next">Наступна хмаринка чи сторінка</string>
     <string name="guided_position">%1$s/%2$s</string>

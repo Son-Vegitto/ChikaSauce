@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Standart</string>
     <string name="double_tap_zoom_fill">Ekranı doldur</string>
     <string name="speech_bubble_zoom">Konuşma balonu yakınlaştırma</string>
-    <string name="guided_reading">Rehberli okuma</string>
-    <string name="guided_hint">Konuşma balonlarında okuma sırasıyla ilerleyin. Deneyseldir, her zaman tam doğru olmayabilir</string>
     <string name="guided_previous">Önceki balon veya sayfa</string>
     <string name="guided_next">Sonraki balon veya sayfa</string>
     <string name="guided_position">%1$s/%2$s</string>

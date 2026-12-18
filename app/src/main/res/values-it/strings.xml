@@ -1035,8 +1035,6 @@
     <string name="double_tap_zoom_standard">Standard</string>
     <string name="double_tap_zoom_fill">Riempi schermo</string>
     <string name="speech_bubble_zoom">Zoom sui balloon</string>
-    <string name="guided_reading">Lettura guidata</string>
-    <string name="guided_hint">Scorri i balloon nell\'ordine di lettura. Funzione sperimentale, potrebbe non essere sempre precisa</string>
     <string name="guided_previous">Balloon o pagina precedente</string>
     <string name="guided_next">Balloon o pagina successiva</string>
     <string name="guided_position">%1$s/%2$s</string>

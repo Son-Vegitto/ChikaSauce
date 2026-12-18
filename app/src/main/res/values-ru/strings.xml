@@ -1049,8 +1049,6 @@
     <string name="double_tap_zoom_standard">Стандартный</string>
     <string name="double_tap_zoom_fill">На весь экран</string>
     <string name="speech_bubble_zoom">Увеличение облачков</string>
-    <string name="guided_reading">Пошаговое чтение</string>
-    <string name="guided_hint">Переход по речевым облачкам в порядке чтения. Экспериментальная функция — возможны неточности</string>
     <string name="guided_previous">Предыдущее облачко или страница</string>
     <string name="guided_next">Следующее облачко или страница</string>
     <string name="guided_position">%1$s/%2$s</string>
