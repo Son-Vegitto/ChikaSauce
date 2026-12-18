@@ -328,7 +328,7 @@ private fun ReaderScreen(
 					SwitchSettingsItem(
 						title = stringResource(R.string.sequential_bubble_stepping),
 						subtitle = stringResource(R.string.sequential_bubble_stepping_summary),
-						checked = bubbleStepping,
+						checked = bubbleStepping && !panelStepping,
 						onCheckedChange = {
 							if (it) panelStepping = false
 							bubbleStepping = it

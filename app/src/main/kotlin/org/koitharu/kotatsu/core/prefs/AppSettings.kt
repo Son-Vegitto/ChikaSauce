@@ -77,6 +77,11 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	private val mangaListBadgesDefault = ArraySet(context.resources.getStringArray(R.array.values_list_badges_default))
 
 	init {
+		if (prefs.getBoolean(KEY_PANEL_STEPPING, false) &&
+			prefs.getBoolean(KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
+		) {
+			prefs.edit { putBoolean(KEY_SEQUENTIAL_BUBBLE_STEPPING, false) }
+		}
 		// Checked before the one-time flags below get written: true when the app was used before this start.
 		val isUpdate = prefs.contains(KEY_PRELOAD_POLICIES_RESET) || prefs.contains(KEY_NAV_PINNED_RESET)
 		// One-time: quick add became opt-in, so it goes off for everyone, with a note in favourites for updaters.
@@ -1467,8 +1472,17 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	// NOTE: intentionally does NOT clear() existing prefs. A restore should merge the backed-up
 	// values over the current ones, not wipe everything first — clearing dropped local-only prefs
 	// (e.g. the per-install onboarding state) and sent the app back to the welcome screen.
-	fun upsertAll(m: Map<String, *>) = prefs.edit {
-		putAll(m)
+	fun upsertAll(m: Map<String, *>) {
+		val panelStepping = m[KEY_PANEL_STEPPING] as? Boolean
+			?: prefs.getBoolean(KEY_PANEL_STEPPING, false)
+		val sequentialBubbleStepping = m[KEY_SEQUENTIAL_BUBBLE_STEPPING] as? Boolean
+			?: prefs.getBoolean(KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
+		prefs.edit {
+			putAll(m)
+			if (panelStepping && sequentialBubbleStepping) {
+				putBoolean(KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
+			}
+		}
 	}
 
 	private fun isBackgroundNetworkRestricted(): Boolean {
