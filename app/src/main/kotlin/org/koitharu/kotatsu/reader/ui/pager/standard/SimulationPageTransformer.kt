@@ -11,24 +11,25 @@ import androidx.viewpager2.widget.ViewPager2
 import kotlin.math.abs
 import kotlin.math.sin
 
-class SimulationPageTransformer : ViewPager2.PageTransformer {
+class SimulationPageTransformer(private val isRtl: Boolean = false) : ViewPager2.PageTransformer {
 
 	override fun transformPage(page: View, position: Float) {
-		val progress = abs(position).coerceIn(0f, 1f)
+		val turnPosition = if (isRtl) -position else position
+		val progress = abs(turnPosition).coerceIn(0f, 1f)
 		page.translationX = -position * page.width
-		page.pivotX = if (position < 0f) page.width.toFloat() else 0f
+		page.pivotX = if (turnPosition < 0f) page.width.toFloat() else 0f
 		page.pivotY = page.height / 2f
 		page.cameraDistance = page.resources.displayMetrics.density * CAMERA_DISTANCE_DP
 		page.rotationY = when {
-			position < 0f -> 90f * progress
-			position > 0f -> -90f * progress
+			turnPosition < 0f -> 90f * progress
+			turnPosition > 0f -> -90f * progress
 			else -> 0f
 		}
 		page.scaleY = 1f - sin(progress * Math.PI).toFloat() * PAGE_BEND_SCALE
-		page.translationZ = if (position < 0f) 1f else 0f
+		page.translationZ = if (turnPosition < 0f) 1f else 0f
 		(page.foreground as? CurlShadowDrawable ?: CurlShadowDrawable().also {
 			page.foreground = it
-		}).setFold(progress, position > 0f, page.width, page.height)
+		}).setFold(progress, turnPosition > 0f, page.width, page.height)
 	}
 
 	private class CurlShadowDrawable : Drawable() {

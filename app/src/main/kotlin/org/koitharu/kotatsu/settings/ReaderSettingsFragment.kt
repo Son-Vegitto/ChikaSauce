@@ -120,7 +120,7 @@ private fun ReaderScreen(
 	var doubleTapFill by rememberBooleanPref(AppSettings.KEY_READER_DOUBLE_TAP_FILL, false)
 	var manualReaderZoom by rememberBooleanPref(AppSettings.KEY_READER_MANUAL_ZOOM, true)
 	var bubbleZoom by rememberBooleanPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM, true)
-	var bubbleZoomLevel by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1)
+	var bubbleZoomLevel by rememberIntPref(AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0)
 	var panelStepping by rememberBooleanPref(AppSettings.KEY_PANEL_STEPPING, false)
 	var bubbleStepping by rememberBooleanPref(AppSettings.KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
 	var webtoonZoom by rememberBooleanPref(AppSettings.KEY_WEBTOON_ZOOM, true)
@@ -132,7 +132,6 @@ private fun ReaderScreen(
 	var readerTapsLtr by rememberBooleanPref(AppSettings.KEY_READER_CONTROL_LTR, false)
 	var readerVolumeButtons by rememberBooleanPref(AppSettings.KEY_READER_VOLUME_BUTTONS, false)
 	var readerNavigationInverted by rememberBooleanPref(AppSettings.KEY_READER_NAVIGATION_INVERTED, false)
-	var readerPageTurnSimulation by rememberBooleanPref(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, false)
 	var readerAnimation by rememberStringPref(AppSettings.KEY_READER_ANIMATION, ReaderAnimation.DEFAULT.name)
 	var webtoonPullGesture by rememberBooleanPref(AppSettings.KEY_WEBTOON_PULL_GESTURE, false)
 	var enhancedColors by rememberBooleanPref(AppSettings.KEY_32BIT_COLOR, false)
@@ -467,16 +466,6 @@ private fun ReaderScreen(
 						onValueChange = { readerAnimation = it },
 						icon = R.drawable.ic_play,
 						
-						shape = pos.shape,
-					)
-				}
-				item { pos ->
-					SwitchSettingsItem(
-						title = stringResource(R.string.reader_page_turn_simulation),
-						subtitle = stringResource(R.string.reader_page_turn_simulation_summary),
-						checked = readerPageTurnSimulation,
-						onCheckedChange = { readerPageTurnSimulation = it },
-						icon = R.drawable.ic_play,
 						shape = pos.shape,
 					)
 				}

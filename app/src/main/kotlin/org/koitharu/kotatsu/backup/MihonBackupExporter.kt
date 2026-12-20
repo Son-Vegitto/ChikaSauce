@@ -18,12 +18,13 @@ import org.koitharu.kotatsu.backup.model.MihonBackupHistory
 import org.koitharu.kotatsu.backup.model.MihonBackupManga
 import org.koitharu.kotatsu.backup.model.MihonBackupPreference
 import org.koitharu.kotatsu.backup.model.MihonBackupSource
-import org.koitharu.kotatsu.backup.model.MihonBooleanPreferenceValue
+import org.koitharu.kotatsu.backup.model.MihonStringPreferenceValue
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.db.entity.ChapterEntity
 import org.koitharu.kotatsu.core.db.entity.MangaEntity
 import org.koitharu.kotatsu.core.db.entity.TagEntity
 import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.core.prefs.ReaderAnimation
 import org.koitharu.kotatsu.history.data.HistoryEntity
 import org.koitharu.kotatsu.mihon.MihonExtensionManager
 import org.koitharu.kotatsu.reader.ui.ReaderState
@@ -109,10 +110,11 @@ class MihonBackupExporter @Inject constructor(
 			backupManga = manga,
 			backupPreferences = listOf(
 				MihonBackupPreference(
-					key = AppSettings.KEY_READER_PAGE_TURN_SIMULATION,
-					value = MihonBooleanPreferenceValue(
+					key = AppSettings.KEY_READER_ANIMATION,
+					value = MihonStringPreferenceValue(
 						PreferenceManager.getDefaultSharedPreferences(context)
-							.getBoolean(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, false),
+							.getString(AppSettings.KEY_READER_ANIMATION, ReaderAnimation.DEFAULT.name)
+							?: ReaderAnimation.DEFAULT.name,
 					),
 				),
 			),

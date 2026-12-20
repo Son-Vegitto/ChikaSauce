@@ -257,7 +257,7 @@ class AppLogger @Inject constructor(
 		return job
 	}
 
-	// Wraps the existing handler (ACRA's), so crash reports and the crash dialog keep working.
+	// Wrap the existing handler so local crash logging doesn't suppress the system's behavior.
 	private fun installCrashHandlerLocked() {
 		if (isCrashHandlerInstalled) return
 		isCrashHandlerInstalled = true

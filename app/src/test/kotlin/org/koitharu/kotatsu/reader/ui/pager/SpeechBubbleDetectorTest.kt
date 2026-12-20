@@ -230,12 +230,13 @@ class SpeechBubbleDetectorTest {
 
 	@Test
 	fun `bubble zoom levels cap magnification and full width fills the reader`() {
+		val caps = listOf(1f, 1.5f, 2f, 2.5f, 3f, 3.5f)
 		for ((width, height) in listOf(10f to 10f, 120f to 241f, 720f to 1060f)) {
 			val base = bubbleZoomFactor(width, height, 1200f, 2600f, joined = true)
-			assertEquals(minOf(base, 1.5f), adjustBubbleZoom(base, 0, width, 1200f), 0.001f)
-			assertEquals(minOf(base, 2f), adjustBubbleZoom(base, 1, width, 1200f), 0.001f)
-			assertEquals(minOf(base, 3f), adjustBubbleZoom(base, 2, width, 1200f), 0.001f)
-			assertEquals(1200f, width * adjustBubbleZoom(base, 3, width, 1200f), 0.001f)
+			caps.forEachIndexed { index, cap ->
+				assertEquals(minOf(base, cap), adjustBubbleZoom(base, index, width, 1200f), 0.001f)
+			}
+			assertEquals(1200f, width * adjustBubbleZoom(base, 6, width, 1200f), 0.001f)
 		}
 	}
 

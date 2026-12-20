@@ -21,6 +21,7 @@ import androidx.core.view.ancestors
 import androidx.core.view.descendants
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.davemorrissey.labs.subscaleview.OnAnimationEventListener
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,13 +61,23 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		dismiss()
 	}
 
-	fun dismiss(animate: Boolean = true) {
-		val motion = animation ?: return
+	fun dismiss(animate: Boolean = true, onEnd: (() -> Unit)? = null) {
+		val motion = animation
+		if (motion == null) {
+			onEnd?.invoke()
+			return
+		}
 		// Detached: it shrinks back on its own while the next close-up opens.
 		animation = null
 		val wasOpen = isEnabled
 		isEnabled = false
-		if (animate && wasOpen) motion.reverse() else motion.end()
+		if (animate && wasOpen) {
+			motion.doOnEnd { onEnd?.invoke() }
+			motion.reverse()
+		} else {
+			motion.end()
+			onEnd?.invoke()
+		}
 	}
 
 	private fun pages() = reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
@@ -208,7 +219,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		private fun move(delta: Int) {
 			onStep()
-			if (job?.isActive == true || visible.isEmpty()) {
+			if (isAnimating || job?.isActive == true || visible.isEmpty()) {
 				pendingMove = delta
 				return
 			}
@@ -216,10 +227,11 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			val next = index + delta
 			if (next == 0) return overview()
 			if (next !in 1..stops.size) {
-				overview()
+				index = 0
+				updatePositionButton()
 				entering = delta
 				enteredAt = SystemClock.uptimeMillis()
-				turn(delta)
+				dismiss(onEnd = { turn(delta) })
 				return
 			}
 			val stop = stops[next - 1]
@@ -304,15 +316,24 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 	private data class PanelStop(
 		val image: SubsamplingScaleImageView,
+		val identity: PageIdentity?,
+		val ordinal: Int,
 		val center: PointF,
 		val targetScale: Float,
 	)
+
+	private data class PanelProgress(val stopOrdinal: Int, val completed: Boolean)
 
 	private data class PanelRestingState(
 		val scale: Float,
 		val center: PointF,
 		val maxScale: Float,
 		val panLimit: Int,
+	)
+
+	private data class PanelOriginalState(
+		val image: SubsamplingScaleImageView,
+		val state: PanelRestingState,
 	)
 
 	/** Camera stepping through ML-detected panels on the visible page(s). */
@@ -333,11 +354,13 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private var stops = emptyList<PanelStop>()
 		private val panelCache = HashMap<PageIdentity, List<Panel>>()
 		private val restingStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
-		private val originalStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
+		private val originalStates = HashMap<PageIdentity, PanelOriginalState>()
+		private val progressByPage = HashMap<PageIdentity, PanelProgress>()
 		private var index = 0
 		private var pendingMove = 0
 		private var entering = 0
 		private var enteredAt = 0L
+		private var isAnimating = false
 
 		init {
 			root.viewTreeObserver.addOnPreDrawListener(this)
@@ -351,6 +374,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			pendingMove = 0
 			panelCache.clear()
 			restoreOriginalState()
+			progressByPage.clear()
 		}
 
 		fun overview() {
@@ -361,26 +385,11 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		fun step(delta: Int) = move(delta)
 
 		private fun restoreOverview() {
-			restingStates.forEach { (image, resting) ->
-				animateToResting(image, resting)
-			}
+			animateTargets(restingStates.map { it.key to it.value }) {}
 		}
 
 		private fun restoreOriginalState() {
-			originalStates.forEach { (image, resting) ->
-				animateToResting(image, resting)
-			}
-		}
-
-		private fun animateToResting(image: SubsamplingScaleImageView, resting: PanelRestingState) {
-			restoreConstraints(image, resting)
-			if (!image.isReady || !image.isShown) {
-				return
-			}
-			image.animateScaleAndCenter(resting.scale, resting.center)
-				?.withDuration(360)
-				?.withInterpolator(FastOutSlowInInterpolator())
-				?.start()
+			animateTargets(originalStates.values.map { it.image to it.state }) {}
 		}
 
 		private fun restoreConstraints(image: SubsamplingScaleImageView, resting: PanelRestingState) {
@@ -398,7 +407,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			val next = index + delta
 			val lastSlot = stops.size + 1
 			if (next < 0 || next > lastSlot) {
-				overview()
+				if (index != lastSlot) restoreOverview()
+				index = 0
 				entering = delta
 				enteredAt = SystemClock.uptimeMillis()
 				turn(delta)
@@ -406,23 +416,92 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			}
 			if (next == 0 || next == lastSlot) {
 				index = next
+				if (next == 0) {
+					visible.mapNotNull { it.identity }.forEach {
+						progressByPage[it] = PanelProgress(0, completed = false)
+					}
+				} else {
+					visible.mapNotNull { it.identity }.forEach { identity ->
+						val lastOrdinal = stops.filter { it.identity == identity }.maxOfOrNull { it.ordinal } ?: 0
+						progressByPage[identity] = PanelProgress(lastOrdinal, completed = true)
+					}
+				}
 				restoreOverview()
 				return
 			}
 			val stop = stops[next - 1]
 			if (!stop.image.isReady || !stop.image.isShown) return
-			stop.image.maxScale = maxOf(restingStates[stop.image]?.maxScale ?: stop.image.maxScale, stop.targetScale)
-			stop.image.panLimit = SubsamplingScaleImageView.PAN_LIMIT_OUTSIDE
-			stop.image.animateScaleAndCenter(stop.targetScale, stop.center)
-				?.withDuration(360)
-				?.withInterpolator(FastOutSlowInInterpolator())
-				?.start()
 			index = next
+			stop.identity?.let { progressByPage[it] = PanelProgress(stop.ordinal, completed = false) }
+			val maxScale = maxOf(restingStates[stop.image]?.maxScale ?: stop.image.maxScale, stop.targetScale)
+			animateTargets(
+				listOf(
+					stop.image to PanelRestingState(
+						stop.targetScale,
+						stop.center,
+						maxScale,
+						SubsamplingScaleImageView.PAN_LIMIT_OUTSIDE,
+					),
+				),
+			) {}
+		}
+
+		private fun animateTargets(
+			targets: List<Pair<SubsamplingScaleImageView, PanelRestingState>>,
+			onComplete: () -> Unit,
+		) {
+			val pending = targets.filter { (image, target) ->
+				image.isReady && image.isShown && (
+					abs(image.scale - target.scale) > 0.001f ||
+						image.getCenter()?.let {
+							abs(it.x - target.center.x) > 1f || abs(it.y - target.center.y) > 1f
+						} != false
+					)
+			}
+			if (pending.isEmpty()) {
+				onComplete()
+				return
+			}
+			isAnimating = true
+			var remaining = pending.size
+			pending.forEach { (image, target) ->
+				restoreConstraints(image, target)
+				var finished = false
+				fun finish() {
+					if (finished) return
+					finished = true
+					remaining--
+					if (remaining == 0) {
+						isAnimating = false
+						onComplete()
+						val queued = pendingMove
+						pendingMove = 0
+						if (queued != 0) move(queued)
+					}
+				}
+				val animation = image.animateScaleAndCenter(target.scale, target.center)
+				if (animation == null) {
+					finish()
+				} else {
+					animation
+						.withDuration(360)
+						.withInterpolator(FastOutSlowInInterpolator())
+						.withOnAnimationEventListener(object : OnAnimationEventListener {
+							override fun onComplete() = finish()
+							override fun onInterruptedByUser() = finish()
+							override fun onInterruptedByNewAnim() = finish()
+						})
+						.start()
+				}
+			}
 		}
 
 		override fun onPreDraw(): Boolean {
 			val current = pages()
 			val nextAttached = scanPages().map { it.image to it.identity }
+			originalStates.entries.removeAll { (identity, state) ->
+				state.image.readerPageIdentity() != identity
+			}
 			if (current.map { it.image to it.identity } ==
 				visible.map { it.image to it.identity } &&
 				nextAttached == attached
@@ -442,10 +521,16 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				for (page in current) {
 					val image = page.image
 					val center = image.getCenter() ?: continue
-					originalStates.putIfAbsent(
-						image,
-						PanelRestingState(page.imageScale, center, image.maxScale, image.panLimit),
-					)
+					val identity = page.identity ?: continue
+					originalStates.entries.removeAll { (pageIdentity, state) ->
+						state.image === image && pageIdentity != identity
+					}
+					if (originalStates[identity]?.image !== image) {
+						originalStates[identity] = PanelOriginalState(
+							image,
+							PanelRestingState(page.imageScale, center, image.maxScale, image.panLimit),
+						)
+					}
 					val rotated = image.orientation == SubsamplingScaleImageView.ORIENTATION_90 ||
 						image.orientation == SubsamplingScaleImageView.ORIENTATION_270
 					val shownWidth = (if (rotated) image.sHeight else image.sWidth).toFloat()
@@ -485,10 +570,24 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				stops = result
 				job = null
 				val queued = pendingMove
-				val enterAtEnd = entering < 0 && SystemClock.uptimeMillis() - enteredAt < 3000 && stops.isNotEmpty()
+				val identities = scannablePages.mapNotNull { it.identity }
+				val enterAtEnd = entering < 0 &&
+					SystemClock.uptimeMillis() - enteredAt < 3000 &&
+					stops.isNotEmpty() &&
+					identities.all { progressByPage[it] == null }
 				pendingMove = 0
 				entering = 0
-				index = if (enterAtEnd) stops.size + 1 else 0
+				index = when {
+					enterAtEnd -> stops.size + 1
+					identities.isNotEmpty() && identities.all { progressByPage[it]?.completed == true } ->
+						stops.size + 1
+					else -> stops.indexOfLast { stop ->
+						stop.identity?.let { identity ->
+							val progress = progressByPage[identity]
+							progress != null && !progress.completed && progress.stopOrdinal >= stop.ordinal
+						} == true
+					} + 1
+				}
 				if (queued != 0) move(queued)
 				preScanJob = scope.launch {
 					preScanNextAdjacent(scannablePages, rtl)
@@ -536,6 +635,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			val result = ArrayList<PanelStop>(panels.size)
 			val rootLocation = IntArray(2)
 			root.getLocationOnScreen(rootLocation)
+			var ordinal = 0
 			for (panel in panels) {
 				val box = RectF(
 					fullBounds.left + panel.left * fullBounds.width(),
@@ -566,7 +666,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 					viewportCenter = PanelSourcePoint(roomCenter.x, roomCenter.y),
 					scaleRatio = imageScale / targetScale,
 				)
-				result += PanelStop(image, PointF(centeredSource.x, centeredSource.y), targetScale)
+				ordinal++
+				result += PanelStop(image, identity, ordinal, PointF(centeredSource.x, centeredSource.y), targetScale)
 			}
 			return result
 		}

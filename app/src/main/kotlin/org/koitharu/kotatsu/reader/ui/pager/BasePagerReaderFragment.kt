@@ -95,7 +95,6 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 		readerAdapter?.onPageShown = ::updateSpread
 
 		viewModel.pageAnimation.observe(viewLifecycleOwner) { updatePageTransformer() }
-		viewModel.isReaderPageTurnSimulationEnabled.observe(viewLifecycleOwner) { updatePageTransformer() }
 		viewModel.readerSettingsProducer.map { it.isSplitWideEnabled }.distinctUntilChanged()
 			.observe(viewLifecycleOwner) { isSplit ->
 				if (!isSplit) readerAdapter?.clearSplits()
@@ -119,7 +118,7 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 
 	override fun isAnimationEnabled(): Boolean {
 		val isSimulationEnabled = viewBinding?.pager?.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
-			viewModel.isReaderPageTurnSimulationEnabled.value
+			viewModel.pageAnimation.value == ReaderAnimation.REALISTIC
 		return (isSimulationEnabled && context?.isAnimationsEnabled == true) || super.isAnimationEnabled()
 	}
 
@@ -257,7 +256,8 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 		val pager = viewBinding?.pager ?: return
 		val transformer = when {
 			pager.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
-				viewModel.isReaderPageTurnSimulationEnabled.value -> SimulationPageTransformer()
+				viewModel.pageAnimation.value == ReaderAnimation.REALISTIC ->
+				SimulationPageTransformer(isRtlPageOrder())
 			viewModel.pageAnimation.value == ReaderAnimation.NONE -> NoAnimPageTransformer(pager.orientation)
 			viewModel.pageAnimation.value == ReaderAnimation.DEFAULT -> null
 			else -> onCreateAdvancedTransformer()
@@ -276,6 +276,8 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	protected open fun onInitPager(pager: ViewPager2) {
 		pager.offscreenPageLimit = 2
 	}
+
+	protected open fun isRtlPageOrder() = false
 
 	/** [page] is a pager position; the reader counts pages without the second halves of split ones. */
 	protected open fun notifyPageChanged(page: Int) {

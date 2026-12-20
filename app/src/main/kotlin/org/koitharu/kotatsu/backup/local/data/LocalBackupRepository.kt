@@ -497,12 +497,29 @@ class LocalBackupRepository @Inject constructor(
 		return runCatchingCancellable {
 			val map = json.decodeFromString<Map<String, BackupPrimitive>>(input.readBytes().decodeToString())
 				.toMutableMap()
+			val hasZoomLevelMigration = (map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED] as? BackupPrimitive.BoolValue)
+				?.value == true
+			if (!hasZoomLevelMigration) {
+				val oldZoomLevel = (map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL] as? BackupPrimitive.IntValue)?.value
+				if (oldZoomLevel != null) {
+					val level = oldZoomLevel.coerceIn(0, 3)
+					map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL] =
+						BackupPrimitive.IntValue(if (level < 2) level + 1 else level * 2)
+				}
+				map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED] = BackupPrimitive.BoolValue(true)
+			}
 			// Older backups may still carry app-lock state or per-install onboarding ids; drop them
 			// on restore so a backup never brings an app lock or the welcome screen to this device.
 			// Device-bound keys (folders, installers) from older backups would point at nothing here.
 			map.keys.removeAll(AppSettings.SENSITIVE_BACKUP_KEYS)
 			map.keys.removeAll(AppSettings.BACKUP_LOCAL_KEYS)
-			map.putIfAbsent(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, BackupPrimitive.BoolValue(false))
+			val legacyRealistic =
+				(map.remove(AppSettings.KEY_READER_PAGE_TURN_SIMULATION) as? BackupPrimitive.BoolValue)?.value == true
+			if (legacyRealistic) {
+				map[AppSettings.KEY_READER_ANIMATION] = BackupPrimitive.StringValue(
+					org.koitharu.kotatsu.core.prefs.ReaderAnimation.REALISTIC.name,
+				)
+			}
 			settings.upsertAll(map.toRawMap())
 		}.let { CompositeResult.EMPTY + it }
 	}

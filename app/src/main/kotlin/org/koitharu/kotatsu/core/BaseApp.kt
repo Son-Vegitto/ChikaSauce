@@ -21,21 +21,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import okhttp3.internal.platform.PlatformRegistry
-import org.acra.ACRA
-import org.acra.config.dialog
-import org.acra.data.StringFormat
-import org.acra.ktx.initAcra
-import org.koitharu.kotatsu.BuildConfig
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.logs.AppLogger
 import org.koitharu.kotatsu.core.logs.UserActionLogger
 import org.koitharu.kotatsu.core.logs.breadcrumb
-import org.koitharu.kotatsu.core.os.AppValidator
-import org.koitharu.kotatsu.core.os.RomCompat
 import org.koitharu.kotatsu.settings.sources.catalog.EXTENSION_APK_PREFIX
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.DefaultActivityLifecycleCallbacks
-import org.koitharu.kotatsu.core.ui.dialog.CrashDialogActivity
 import org.koitharu.kotatsu.core.util.ext.applyNightMode
 import org.koitharu.kotatsu.core.util.ext.processLifecycleScope
 import org.koitharu.kotatsu.core.os.AppIconManager
@@ -46,7 +38,6 @@ import org.koitharu.kotatsu.local.data.LocalStorageChanges
 import org.koitharu.kotatsu.local.data.index.LocalMangaIndex
 import org.koitharu.kotatsu.local.domain.model.LocalManga
 import org.koitharu.kotatsu.mihon.ExtensionCrashGuard
-import org.koitharu.kotatsu.parsers.util.suspendlazy.getOrNull
 import org.koitharu.kotatsu.settings.work.WorkScheduleManager
 import org.koitharu.kotatsu.widget.common.WidgetThemeWatcher
 import javax.inject.Inject
@@ -74,9 +65,6 @@ open class BaseApp : Application(), Configuration.Provider {
 	lateinit var workerFactory: HiltWorkerFactory
 
 	@Inject
-	lateinit var appValidator: AppValidator
-
-	@Inject
 	lateinit var workScheduleManager: WorkScheduleManager
 
 	@Inject
@@ -96,9 +84,6 @@ open class BaseApp : Application(), Configuration.Provider {
 	override fun onCreate() {
 		super.onCreate()
 		PlatformRegistry.applicationContext = this // TODO replace with OkHttp.initialize
-		if (ACRA.isACRASenderServiceProcess()) {
-			return
-		}
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 			// The system keeps it between launches; this only catches up after a restore or sync, off the main thread.
 			processLifecycleScope.launch(Dispatchers.Default) { applyNightMode(settings.theme) }
@@ -112,10 +97,6 @@ open class BaseApp : Application(), Configuration.Provider {
 		processLifecycleScope.launch(Dispatchers.IO) {
 			ensureLinksAliasEnabled()
 			cleanupDownloadedExtensionApks()
-		}
-		processLifecycleScope.launch(Dispatchers.Default) {
-			ACRA.errorReporter.putCustomData("isOriginalApp", appValidator.isOriginalApp.getOrNull().toString())
-			ACRA.errorReporter.putCustomData("isMiui", RomCompat.isMiui.getOrNull().toString())
 		}
 		processLifecycleScope.launch(Dispatchers.Default) {
 			setupDatabaseObservers()
@@ -132,18 +113,6 @@ open class BaseApp : Application(), Configuration.Provider {
 
 	override fun attachBaseContext(base: Context) {
 		super.attachBaseContext(base)
-		if (ACRA.isACRASenderServiceProcess()) {
-			return
-		}
-		initAcra {
-			buildConfigClass = BuildConfig::class.java
-			reportFormat = StringFormat.JSON
-			
-			dialog {
-				// CrashDialogActivity brings its own title/text/buttons
-				reportDialogClass = CrashDialogActivity::class.java
-			}
-		}
 		ExtensionCrashGuard.install()
 	}
 

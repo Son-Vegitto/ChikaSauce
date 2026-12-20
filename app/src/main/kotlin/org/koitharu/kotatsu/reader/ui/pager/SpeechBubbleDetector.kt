@@ -10,7 +10,7 @@ internal class DetectedBubble(
 	val joined get() = single != null
 }
 
-internal const val BUBBLE_ZOOM_LEVEL_FULL_WIDTH = 3
+internal const val BUBBLE_ZOOM_LEVEL_FULL_WIDTH = 6
 
 /** Small balloons grow more. Punctuation and fragmented glyphs shouldn't dictate the zoom. */
 internal fun bubbleZoomFactor(
@@ -27,9 +27,12 @@ internal fun bubbleZoomFactor(
 // Scale only the final cutout so the zoom setting never changes which bubbles join.
 internal fun adjustBubbleZoom(zoom: Float, level: Int, bubbleWidth: Float, roomWidth: Float): Float =
 	when (level.coerceIn(0, BUBBLE_ZOOM_LEVEL_FULL_WIDTH)) {
-		0 -> minOf(zoom, 1.5f)
-		1 -> minOf(zoom, 2f)
-		2 -> minOf(zoom, 3f)
+		0 -> minOf(zoom, 1f)
+		1 -> minOf(zoom, 1.5f)
+		2 -> minOf(zoom, 2f)
+		3 -> minOf(zoom, 2.5f)
+		4 -> minOf(zoom, 3f)
+		5 -> minOf(zoom, 3.5f)
 		BUBBLE_ZOOM_LEVEL_FULL_WIDTH -> roomWidth / bubbleWidth
 		else -> error("Invalid bubble zoom level: $level")
 	}

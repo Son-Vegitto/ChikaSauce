@@ -799,15 +799,6 @@
 			android:label="@string/downloads"
 			android:launchMode="singleTop" />
 		<activity android:name="org.koitharu.kotatsu.image.ui.ImageActivity" />
-		<!-- Crash dialog: runs in ACRA's own process because the app process is dying -->
-		<activity
-			android:name="org.koitharu.kotatsu.core.ui.dialog.CrashDialogActivity"
-			android:excludeFromRecents="true"
-			android:exported="false"
-			android:finishOnTaskLaunch="true"
-			android:launchMode="singleInstance"
-			android:process=":acra"
-			android:theme="@style/Theme.Kotatsu.Transparent" />
 		<activity android:name="org.koitharu.kotatsu.favourites.ui.categories.edit.FavouritesCategoryEditActivity" />
 		<activity
 			android:name="org.koitharu.kotatsu.settings.override.OverrideConfigActivity"
@@ -2270,14 +2261,6 @@
 			</intent-filter>
 
 		</activity-alias>
-
-		<provider
-			android:name="org.acra.attachment.AcraContentProvider"
-			android:authorities="${applicationId}.acra"
-			android:exported="false"
-			android:grantUriPermissions="true"
-			android:process=":acra"
-			tools:node="replace" />
 
 	</application>
 

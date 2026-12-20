@@ -569,7 +569,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
 
 	val speechBubbleZoomLevel: Int
-		get() = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 1).coerceIn(0, 3)
+		get() = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0).coerceIn(0, 6)
 
 	val isReaderZoomButtonsEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_ZOOM_BUTTONS, false)
@@ -687,9 +687,6 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 
 	val readerAnimation: ReaderAnimation
 		get() = prefs.getEnumValue(KEY_READER_ANIMATION, ReaderAnimation.DEFAULT)
-
-	val isReaderPageTurnSimulationEnabled: Boolean
-		get() = prefs.getBoolean(KEY_READER_PAGE_TURN_SIMULATION, false)
 
 	val readerBackground: ReaderBackground
 		get() = prefs.getEnumValue(KEY_READER_BACKGROUND, ReaderBackground.DEFAULT)
@@ -1523,12 +1520,36 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		}
 	}
 
+	private fun migrateReaderAnimation() {
+		if (!prefs.contains(KEY_READER_PAGE_TURN_SIMULATION)) return
+		prefs.edit {
+			if (prefs.getBoolean(KEY_READER_PAGE_TURN_SIMULATION, false)) {
+				putString(KEY_READER_ANIMATION, ReaderAnimation.REALISTIC.name)
+			}
+			remove(KEY_READER_PAGE_TURN_SIMULATION)
+		}
+	}
+
+	private fun migrateSpeechBubbleZoomLevel() {
+		if (prefs.getBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED, false)) return
+		prefs.edit {
+			if (prefs.contains(KEY_SPEECH_BUBBLE_ZOOM_LEVEL)) {
+				val oldLevel = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0).coerceIn(0, 3)
+				val newLevel = if (oldLevel < 2) oldLevel + 1 else oldLevel * 2
+				putInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, newLevel)
+			}
+			putBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED, true)
+		}
+	}
+
 	init {
 		if (cachedOnboardingInstallId == null) {
 			Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { onboardingInstallId })
 		}
 		migrateBackdropBlur()
 		migrateUiScale()
+		migrateReaderAnimation()
+		migrateSpeechBubbleZoomLevel()
 	}
 
 	internal class RegistrySnapshot(
@@ -1646,6 +1667,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_TRACKER_DOWNLOAD = "tracker_download"
 		const val KEY_READER_ANIMATION = "reader_animation2"
 		const val KEY_READER_PAGE_TURN_SIMULATION = "reader_page_turn_simulation"
+		internal const val KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED = "speech_bubble_zoom_level_migrated"
 		const val KEY_READER_CONTROLS = "reader_controls_order"
 		private const val KEY_READER_CONTROLS_LEGACY = "reader_controls"
 		const val KEY_READER_MODE = "reader_mode"

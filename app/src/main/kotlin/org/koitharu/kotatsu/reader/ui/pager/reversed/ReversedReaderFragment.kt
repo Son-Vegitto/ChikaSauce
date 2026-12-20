@@ -14,6 +14,8 @@ class ReversedReaderFragment : BasePagerReaderFragment() {
 	@Inject
 	lateinit var settings: AppSettings
 
+	override fun isRtlPageOrder() = true
+
 	override fun onCreateAdvancedTransformer(): ViewPager2.PageTransformer = ReversedPageAnimTransformer()
 
 	override fun onCreateAdapter() = ReversedPagesAdapter(

@@ -5,7 +5,7 @@ import org.koitharu.kotatsu.core.util.ext.printStackTraceDebug
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
-class AcraCoroutineErrorHandler : AbstractCoroutineContextElement(CoroutineExceptionHandler),
+class LoggingCoroutineExceptionHandler : AbstractCoroutineContextElement(CoroutineExceptionHandler),
 	CoroutineExceptionHandler {
 
 	override fun handleException(context: CoroutineContext, exception: Throwable) {

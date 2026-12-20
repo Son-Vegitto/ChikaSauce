@@ -510,11 +510,12 @@ class MihonBackupManager @Inject constructor(
 
     private fun restorePreferences(preferences: List<MihonBackupPreference>) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val legacyRealistic = preferences.any {
+            it.key == AppSettings.KEY_READER_PAGE_TURN_SIMULATION &&
+                (it.value as? MihonBooleanPreferenceValue)?.value == true
+        }
         prefs.edit {
-            if (preferences.none { it.key == AppSettings.KEY_READER_PAGE_TURN_SIMULATION }) {
-                putBoolean(AppSettings.KEY_READER_PAGE_TURN_SIMULATION, false)
-            }
-            preferences.forEach { pref ->
+            preferences.filterNot { it.key == AppSettings.KEY_READER_PAGE_TURN_SIMULATION }.forEach { pref ->
                 when (val value = pref.value) {
                     is MihonBooleanPreferenceValue -> putBoolean(pref.key, value.value)
                     is MihonFloatPreferenceValue -> putFloat(pref.key, value.value)
@@ -524,6 +525,10 @@ class MihonBackupManager @Inject constructor(
                     is MihonStringSetPreferenceValue -> putStringSet(pref.key, value.value)
                 }
             }
+            if (legacyRealistic) {
+                putString(AppSettings.KEY_READER_ANIMATION, org.koitharu.kotatsu.core.prefs.ReaderAnimation.REALISTIC.name)
+            }
+            remove(AppSettings.KEY_READER_PAGE_TURN_SIMULATION)
         }
     }
 

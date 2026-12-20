@@ -9,7 +9,6 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
-import org.acra.dialog.CrashReportDialog
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.DefaultActivityLifecycleCallbacks
 import org.koitharu.kotatsu.core.ui.util.ActivityRecreationHandle
@@ -50,7 +49,7 @@ class AppProtectHelper @Inject constructor(
 			return
 		}
 		updateActivityVisibility(activity)
-		if (!isUnlocked && activity !is CrashReportDialog) {
+		if (!isUnlocked) {
 			showProtectScreen(activity)
 		}
 	}
@@ -77,7 +76,7 @@ class AppProtectHelper @Inject constructor(
 			}
 		}
 		updateActivityVisibility(activity)
-		if (!isUnlocked && activity !is CrashReportDialog) {
+		if (!isUnlocked) {
 			showProtectScreen(activity)
 		}
 	}
@@ -86,7 +85,7 @@ class AppProtectHelper @Inject constructor(
 		if (!ensureProtectionAvailability(activity)) {
 			return
 		}
-		if (activity !is ProtectActivity && activity !is CrashReportDialog) {
+		if (activity !is ProtectActivity) {
 			resumedActivity = WeakReference(activity)
 		}
 		updateActivityVisibility(activity)
@@ -145,7 +144,7 @@ class AppProtectHelper @Inject constructor(
 	}
 
 	private fun updateActivityVisibility(activity: Activity) {
-		if (activity is ProtectActivity || activity is CrashReportDialog) {
+		if (activity is ProtectActivity) {
 			return
 		}
 		if (!settings.isAppProtectionEnabled) {
