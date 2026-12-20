@@ -627,11 +627,13 @@ internal class SpeechBubbleZoom(
 				}
 				targetByImage.forEach { (image, target) ->
 					restoreConstraints(image, target)
-					(image as? ReaderPageImageView)?.endGuidedTransition()
 				}
 				targetByImage.keys.forEach(animatingImages::remove)
 				panelAnimation = null
 				onComplete()
+				targetByImage.keys.forEach { image ->
+					(image as? ReaderPageImageView)?.endGuidedTransition(image === focusedImage)
+				}
 				val queued = pendingMove
 				pendingMove = 0
 				if (queued != 0) move(queued)
