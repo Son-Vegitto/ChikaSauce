@@ -236,7 +236,7 @@ internal class SpeechBubbleZoom(
 
 		private fun move(delta: Int) {
 			onStep()
-			if (this@SpeechBubbleZoom.animation?.isRunning == true || job?.isActive == true || visible.isEmpty()) {
+			if (job?.isActive == true || visible.isEmpty()) {
 				pendingMove = delta
 				return
 			}
@@ -397,7 +397,9 @@ internal class SpeechBubbleZoom(
 		private var pendingMove = 0
 		private var entering = 0
 		private var enteredAt = 0L
-		private var isAnimating = false
+		private var focusedImage: SubsamplingScaleImageView? = null
+		private var animationGeneration = 0
+		private val animatingImages = HashSet<SubsamplingScaleImageView>()
 
 		init {
 			root.viewTreeObserver.addOnPreDrawListener(this)
@@ -409,6 +411,7 @@ internal class SpeechBubbleZoom(
 			preScanJob?.cancel()
 			preScanJob = null
 			pendingMove = 0
+			focusedImage = null
 			panelCache.clear()
 			restoreOriginalState()
 			progressByPage.clear()
@@ -422,10 +425,12 @@ internal class SpeechBubbleZoom(
 		fun step(delta: Int) = move(delta)
 
 		private fun restoreOverview() {
+			focusedImage = null
 			animateTargets(restingStates.map { it.key to it.value }) {}
 		}
 
 		private fun restoreOriginalState() {
+			focusedImage = null
 			animateTargets(originalStates.values.map { it.image to it.state }) {}
 		}
 
@@ -472,24 +477,40 @@ internal class SpeechBubbleZoom(
 			index = next
 			stop.identity?.let { progressByPage[it] = PanelProgress(stop.ordinal, completed = false) }
 			val maxScale = maxOf(restingStates[stop.image]?.maxScale ?: stop.image.maxScale, stop.targetScale)
-			animateTargets(
-				listOf(
-					stop.image to PanelRestingState(
-						stop.targetScale,
-						stop.center,
-						maxScale,
-						SubsamplingScaleImageView.PAN_LIMIT_OUTSIDE,
-					),
+			val targets = ArrayList<Pair<SubsamplingScaleImageView, PanelRestingState>>(2)
+			focusedImage?.takeIf { it !== stop.image }?.let { previous ->
+				restingStates[previous]?.let { targets.add(previous to it) }
+			}
+			targets.add(
+				stop.image to PanelRestingState(
+					stop.targetScale,
+					stop.center,
+					maxScale,
+					SubsamplingScaleImageView.PAN_LIMIT_OUTSIDE,
 				),
-			) {}
+			)
+			focusedImage = stop.image
+			animateTargets(targets) {}
 		}
 
 		private fun animateTargets(
 			targets: List<Pair<SubsamplingScaleImageView, PanelRestingState>>,
 			onComplete: () -> Unit,
 		) {
-			val pending = targets.filter { (image, target) ->
+			val targetByImage = LinkedHashMap<SubsamplingScaleImageView, PanelRestingState>()
+			targets.forEach { (image, target) -> targetByImage[image] = target }
+			animatingImages.removeAll { !it.isShown }
+			animatingImages.forEach { image ->
+				if (image !in targetByImage) {
+					val resting = restingStates[image]
+						?: originalStates.values.firstOrNull { it.image === image }?.state
+					if (resting != null) targetByImage[image] = resting
+				}
+			}
+			val generation = ++animationGeneration
+			val pending = targetByImage.filter { (image, target) ->
 				image.isReady && image.isShown && (
+					image in animatingImages ||
 					abs(image.scale - target.scale) > 0.001f ||
 						image.getCenter()?.let {
 							abs(it.x - target.center.x) > 1f || abs(it.y - target.center.y) > 1f
@@ -500,17 +521,18 @@ internal class SpeechBubbleZoom(
 				onComplete()
 				return
 			}
-			isAnimating = true
 			var remaining = pending.size
 			pending.forEach { (image, target) ->
 				restoreConstraints(image, target)
+				animatingImages.add(image)
 				var finished = false
 				fun finish() {
 					if (finished) return
 					finished = true
+					if (generation != animationGeneration) return
+					animatingImages.remove(image)
 					remaining--
 					if (remaining == 0) {
-						isAnimating = false
 						onComplete()
 						val queued = pendingMove
 						pendingMove = 0
@@ -546,6 +568,7 @@ internal class SpeechBubbleZoom(
 			) {
 				return true
 			}
+			focusedImage = null
 			visible = current
 			attached = nextAttached
 			job?.cancel()
