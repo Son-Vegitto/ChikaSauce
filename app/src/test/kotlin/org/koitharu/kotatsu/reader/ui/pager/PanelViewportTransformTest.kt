@@ -17,4 +17,11 @@ class PanelViewportTransformTest {
 			),
 		)
 	}
+
+	@Test
+	fun `zoom-out progress reverses the zoom-in interpolation`() {
+		assertEquals(0f, reversePanelCameraProgress(0f) { it * it }, 0.0001f)
+		assertEquals(0.36f, reversePanelCameraProgress(0.2f) { it * it }, 0.0001f)
+		assertEquals(1f, reversePanelCameraProgress(1f) { it * it }, 0.0001f)
+	}
 }

@@ -1,19 +1,17 @@
 package org.koitharu.kotatsu.reader.ui.pager
 
 import android.animation.ValueAnimator
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.animation.Interpolator
 import androidx.activity.OnBackPressedCallback
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.withSave
@@ -21,7 +19,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ancestors
 import androidx.core.view.descendants
-import androidx.core.view.drawToBitmap
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.davemorrissey.labs.subscaleview.OnAnimationEventListener
@@ -417,12 +414,6 @@ internal class SpeechBubbleZoom(
 		val state: PanelRestingState,
 	)
 
-	private data class PanelOverviewLayer(
-		val bitmap: Bitmap,
-		val originalBackground: Drawable?,
-		var displayedBackground: BitmapDrawable? = null,
-	)
-
 	/** Camera stepping through ML-detected panels on the visible page(s). */
 	inner class PanelGuide(
 		private val scope: CoroutineScope,
@@ -443,7 +434,6 @@ internal class SpeechBubbleZoom(
 		private val panelCache = HashMap<PageIdentity, List<Panel>>()
 		private val restingStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
 		private val originalStates = HashMap<PageIdentity, PanelOriginalState>()
-		private val overviewLayers = HashMap<SubsamplingScaleImageView, PanelOverviewLayer>()
 		private val progressByPage = HashMap<PageIdentity, PanelProgress>()
 		private var index = 0
 		private var pendingMove = 0
@@ -464,7 +454,6 @@ internal class SpeechBubbleZoom(
 			preScanJob = null
 			pendingMove = 0
 			focusedImage = null
-			clearOverviewLayers()
 			panelCache.clear()
 			restoreOriginalState()
 			progressByPage.clear()
@@ -483,7 +472,6 @@ internal class SpeechBubbleZoom(
 			onComplete: () -> Unit = {},
 		) {
 			val targets = restingStates.map { it.key to it.value }
-			if (deferConstraintRestore) showOverviewLayers(targets.map { it.first })
 			animateTargets(targets, deferConstraintRestore) {
 				focusedImage = null
 				onComplete()
@@ -502,7 +490,8 @@ internal class SpeechBubbleZoom(
 
 		private fun move(delta: Int) {
 			onStep()
-			if (job?.isActive == true || visible.isEmpty()) {
+			animatingImages.removeAll { !it.isShown }
+			if (job?.isActive == true || animatingImages.isNotEmpty() || visible.isEmpty()) {
 				pendingMove = delta
 				return
 			}
@@ -612,9 +601,17 @@ internal class SpeechBubbleZoom(
 				if (animation == null) {
 					finish()
 				} else {
+					val zoomInInterpolator = FastOutSlowInInterpolator()
+					val interpolator = if (target.scale < image.scale) {
+						Interpolator { fraction ->
+							reversePanelCameraProgress(fraction, zoomInInterpolator::getInterpolation)
+						}
+					} else {
+						zoomInInterpolator
+					}
 					animation
 						.withDuration(360)
-						.withInterpolator(FastOutSlowInInterpolator())
+						.withInterpolator(interpolator)
 						.withOnAnimationEventListener(object : OnAnimationEventListener {
 							override fun onComplete() = finish()
 							override fun onInterruptedByUser() = finish()
@@ -623,36 +620,6 @@ internal class SpeechBubbleZoom(
 						.start()
 				}
 			}
-		}
-
-		private fun cacheOverviewLayer(image: SubsamplingScaleImageView) {
-			if (image.width <= 0 || image.height <= 0 || image in overviewLayers) return
-			overviewLayers[image] = PanelOverviewLayer(image.drawToBitmap(), image.background)
-		}
-
-		private fun showOverviewLayers(images: Collection<SubsamplingScaleImageView>) {
-			images.forEach { image ->
-				val layer = overviewLayers[image] ?: return@forEach
-				val drawable = BitmapDrawable(image.resources, layer.bitmap)
-				layer.displayedBackground = drawable
-				image.background = drawable
-			}
-		}
-
-		private fun hideOverviewLayers(images: Collection<SubsamplingScaleImageView>) {
-			images.forEach { image ->
-				val layer = overviewLayers[image] ?: return@forEach
-				layer.displayedBackground?.let { drawable ->
-					if (image.background === drawable) image.background = layer.originalBackground
-				}
-				layer.displayedBackground = null
-			}
-		}
-
-		private fun clearOverviewLayers() {
-			hideOverviewLayers(overviewLayers.keys)
-			overviewLayers.values.forEach { it.bitmap.recycle() }
-			overviewLayers.clear()
 		}
 
 		override fun onPreDraw(): Boolean {
@@ -667,7 +634,6 @@ internal class SpeechBubbleZoom(
 			if (nextSelection == activeSelection && nextAttached == attached) {
 				return true
 			}
-			clearOverviewLayers()
 			focusedImage = null
 			visible = current
 			attached = nextAttached
@@ -705,7 +671,6 @@ internal class SpeechBubbleZoom(
 				}
 				delay(160)
 				val space = room() ?: return@launch
-				current.forEach { cacheOverviewLayer(it.image) }
 				val result = ArrayList<PanelStop>()
 				val rtl = rightToLeft()
 				val readingPages = pages()

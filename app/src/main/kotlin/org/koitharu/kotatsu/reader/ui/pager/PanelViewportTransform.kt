@@ -11,3 +11,8 @@ internal fun centerPanelInViewport(
 	panelCenter.x - (viewportCenter.x - imageCenter.x) * scaleRatio,
 	panelCenter.y - (viewportCenter.y - imageCenter.y) * scaleRatio,
 )
+
+internal fun reversePanelCameraProgress(
+	progress: Float,
+	forwardInterpolation: (Float) -> Float,
+): Float = 1f - forwardInterpolation(1f - progress)
