@@ -16,9 +16,11 @@ class ReaderPageImageView @JvmOverloads constructor(
 	private var defaultCenter: PointF? = null
 	private var defaultMaxScale = 0f
 	private var defaultPanLimit = PAN_LIMIT_INSIDE
+	private var guidedTransitionRunning = false
 
 	fun setDefaultViewport(scale: Float, center: PointF) {
 		if (scale <= 0f) return
+		guidedTransitionRunning = false
 		defaultScale = scale
 		defaultCenter = PointF(center)
 		defaultMaxScale = maxScale
@@ -32,6 +34,7 @@ class ReaderPageImageView @JvmOverloads constructor(
 	}
 
 	fun resetToDefaultViewport() {
+		guidedTransitionRunning = false
 		if (!isReady || defaultScale <= 0f) return
 		val center = defaultCenter ?: return
 		maxScale = defaultMaxScale
@@ -39,18 +42,23 @@ class ReaderPageImageView @JvmOverloads constructor(
 		setScaleAndCenter(defaultScale, center)
 	}
 
-	fun resetToDefaultViewportIfAtDefaultScale() {
+	fun beginGuidedTransition() {
+		guidedTransitionRunning = true
+	}
+
+	fun endGuidedTransition() {
+		guidedTransitionRunning = false
 		if (isAtDefaultScale()) normalizeDefaultViewport()
 	}
 
 	override fun onDraw(canvas: Canvas) {
 		super.onDraw(canvas)
-		if (isAtDefaultScale()) normalizeDefaultViewport()
+		if (!guidedTransitionRunning && isAtOrBelowDefaultScale()) normalizeDefaultViewport()
 	}
 
 	override fun canScrollHorizontally(direction: Int): Boolean {
 		if (!isReady || !isPanEnabled || minScale <= 0f || !isZoomed()) {
-			normalizeDefaultViewport()
+			if (isAtOrBelowDefaultScale()) normalizeDefaultViewport()
 			return false
 		}
 		val topLeft = sourceToViewCoord(0f, 0f) ?: return false
@@ -74,6 +82,9 @@ class ReaderPageImageView @JvmOverloads constructor(
 
 	private fun isAtDefaultScale(): Boolean =
 		isReady && defaultScale > 0f && scale <= defaultScale + SCALE_EPSILON
+
+	private fun isAtOrBelowDefaultScale(): Boolean =
+		isReady && defaultScale > 0f && scale <= defaultScale
 
 	private fun normalizeDefaultViewport() {
 		if (!isAtDefaultScale()) return

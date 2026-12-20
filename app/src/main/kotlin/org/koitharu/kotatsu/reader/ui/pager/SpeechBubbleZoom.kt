@@ -573,7 +573,9 @@ internal class SpeechBubbleZoom(
 				if (deferConstraintRestore) {
 					targetByImage.forEach { (image, target) -> restoreConstraints(image, target) }
 				}
-				targetByImage.keys.forEach { (it as? ReaderPageImageView)?.resetToDefaultViewportIfAtDefaultScale() }
+				targetByImage.keys.forEach { image ->
+					(image as? ReaderPageImageView)?.endGuidedTransition()
+				}
 				onComplete()
 			}
 			if (pending.isEmpty()) {
@@ -583,6 +585,7 @@ internal class SpeechBubbleZoom(
 			var remaining = pending.size
 			pending.forEach { (image, target) ->
 				if (!deferConstraintRestore) restoreConstraints(image, target)
+				(image as? ReaderPageImageView)?.beginGuidedTransition()
 				animatingImages.add(image)
 				var finished = false
 				fun finish() {
@@ -639,7 +642,12 @@ internal class SpeechBubbleZoom(
 			animatingImages.clear()
 			val nextIdentities = nextAttached.toMap()
 			attached.forEach { (image, identity) ->
-				if (nextIdentities[image] != identity) {
+				if (nextIdentities[image] != identity || identity != null && identity !in nextSelection) {
+					(image as? ReaderPageImageView)?.resetToDefaultViewport()
+				}
+			}
+			nextAttached.forEach { (image, identity) ->
+				if (identity != null && identity in nextSelection) {
 					(image as? ReaderPageImageView)?.resetToDefaultViewport()
 				}
 			}
