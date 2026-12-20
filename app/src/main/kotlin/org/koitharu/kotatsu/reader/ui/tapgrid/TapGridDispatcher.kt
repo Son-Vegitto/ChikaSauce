@@ -111,11 +111,18 @@ class TapGridDispatcher(
 	}
 
 	override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-		if (!isDispatching || holding || dismissedBubble) {
+		if (!isDispatching || holding) {
 			return true
 		}
 		val rawX = event.rawX
 		val rawY = event.rawY
+		if (dismissedBubble) {
+			return if (listener.shouldDispatchTapAfterBubbleDismiss()) {
+				dispatchTap(rawX, rawY)
+			} else {
+				true
+			}
+		}
 		if (listener.onContentTap(rawX, rawY)) {
 			return true
 		}
@@ -216,6 +223,9 @@ class TapGridDispatcher(
 
 		/** A long-press on something in the page itself, such as text, which wins over the tap zones. */
 		fun onContentLongPress(rawX: Float, rawY: Float): Boolean = false
+
+		/** Sequential stepping can use the tap zone that dismissed its active bubble. */
+		fun shouldDispatchTapAfterBubbleDismiss(): Boolean = false
 	}
 
 	private companion object {

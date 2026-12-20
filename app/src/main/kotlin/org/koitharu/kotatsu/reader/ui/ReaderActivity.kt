@@ -775,6 +775,8 @@ class ReaderActivity :
         dismissBubble()
     }
 
+    override fun shouldDispatchTapAfterBubbleDismiss(): Boolean = bubbleGuide != null
+
     private fun dismissBubble(animate: Boolean = true) {
         bubbleJob?.cancel()
         bubbleJob = null

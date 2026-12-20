@@ -146,6 +146,8 @@ internal class SpeechBubbleZoom(
 		private var index = 0
 		private var pendingMove = 0
 		private var pageCompleted = false
+		private var selectionKey: List<PageIdentity>? = null
+		private val progressBySelection = HashMap<List<PageIdentity>, GuideProgress>()
 		// Set when the arrows turned the page: going back, the next "previous" starts from its last bubble.
 		private var entering = 0
 		private var enteredAt = 0L
@@ -180,6 +182,8 @@ internal class SpeechBubbleZoom(
 		}
 
 		fun reset(id: Long?, readerMode: ReaderMode?, tags: Collection<MangaTag>?) {
+			progressBySelection.clear()
+			selectionKey = null
 			if (chapter != id) {
 				memory = LetterBank()
 				greyPages = 0
@@ -218,6 +222,7 @@ internal class SpeechBubbleZoom(
 			dismiss()
 			index = 0
 			pageCompleted = false
+			saveProgress()
 			updatePositionButton()
 		}
 
@@ -243,21 +248,22 @@ internal class SpeechBubbleZoom(
 			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
 			val next = if (pageCompleted) {
-				pageCompleted = false
 				if (delta > 0) {
 					entering = delta
 					enteredAt = SystemClock.uptimeMillis()
 					turn(delta)
 					return
 				}
+				pageCompleted = false
 				stops.size
 			} else {
 				index + delta
 			}
 			if (next == 0) return overview()
 			if (index == stops.size && delta > 0) {
-				index = 0
+				index = stops.size
 				pageCompleted = true
+				saveProgress()
 				updatePositionButton()
 				dismiss()
 				return
@@ -268,6 +274,7 @@ internal class SpeechBubbleZoom(
 				entering = delta
 				enteredAt = SystemClock.uptimeMillis()
 				dismiss(onEnd = { turn(delta) })
+				saveProgress()
 				return
 			}
 			val stop = stops[next - 1]
@@ -276,8 +283,13 @@ internal class SpeechBubbleZoom(
 			dismiss()
 			if (enlarge(stop.sources, stop.target, page, page.image.getCenter(), room, zoomLevel())) {
 				index = next
+				saveProgress()
 				updatePositionButton()
 			}
+		}
+
+		private fun saveProgress() {
+			selectionKey?.let { progressBySelection[it] = GuideProgress(index, pageCompleted) }
 		}
 
 		private fun availableRoom(): RectF? {
@@ -292,8 +304,21 @@ internal class SpeechBubbleZoom(
 
 		override fun onPreDraw(): Boolean {
 			val current = pages()
+			val nextKey = selectionKey(current)
 			if (current == visible) return true
+			val sameSelection = nextKey != null && nextKey == selectionKey
+			if (sameSelection && current.any { page ->
+					val previousScale = visible.firstOrNull {
+						it.image === page.image && it.identity == page.identity
+					}?.imageScale
+					previousScale != null && page.image.scale > previousScale * 1.02f
+				}
+			) {
+				return true
+			}
+			saveProgress()
 			visible = current
+			selectionKey = nextKey
 			job?.cancel()
 			pendingMove = 0
 			stops = emptyList()
@@ -339,17 +364,27 @@ internal class SpeechBubbleZoom(
 				val entered = entering.takeIf { SystemClock.uptimeMillis() - enteredAt < 3000 && stops.isNotEmpty() } ?: 0
 				pendingMove = 0
 				entering = 0
-				overview()
-				if (queued != 0) {
-					move(queued)
-				} else if (entered < 0) {
-					index = stops.size + 1
+				val saved = selectionKey?.let(progressBySelection::get)
+				if (saved != null) {
+					index = if (saved.completed) stops.size else saved.index.coerceIn(0, stops.size + 1)
+					pageCompleted = saved.completed
+				} else {
+					index = if (entered < 0) stops.size + 1 else 0
+					pageCompleted = false
 				}
+				saveProgress()
+				updatePositionButton()
+				if (queued != 0) move(queued)
 			}
-			overview()
+			dismiss()
 			return true
 		}
+
+		private fun selectionKey(pages: List<Page>): List<PageIdentity>? =
+			pages.map { it.identity ?: return null }
 	}
+
+	private data class GuideProgress(val index: Int, val completed: Boolean)
 
 	private data class PanelStop(
 		val image: SubsamplingScaleImageView,
