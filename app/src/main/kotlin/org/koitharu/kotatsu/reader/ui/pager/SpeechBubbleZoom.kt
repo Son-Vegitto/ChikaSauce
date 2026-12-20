@@ -219,7 +219,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 
 		private fun move(delta: Int) {
 			onStep()
-			if (isAnimating || job?.isActive == true || visible.isEmpty()) {
+			if (this@SpeechBubbleZoom.animation?.isRunning == true || job?.isActive == true || visible.isEmpty()) {
 				pendingMove = delta
 				return
 			}
