@@ -177,6 +177,11 @@ open class PageHolder(
 
 	/** Sets this page's resting zoom, or glides there when it was just toggled between half and whole. */
 	protected fun SubsamplingScaleImageView.restAt(scale: Float, center: PointF) {
+		panLimit = SubsamplingScaleImageView.PAN_LIMIT_INSIDE
+		(this as? ReaderPageImageView)?.setDefaultViewport(
+			minScale,
+			if (scale > minScale + 0.01f) PointF(sWidth / 2f, sHeight / 2f) else center,
+		)
 		releaseFrame()
 		if (!isZoomingToRest) {
 			setScaleAndCenter(scale, center)

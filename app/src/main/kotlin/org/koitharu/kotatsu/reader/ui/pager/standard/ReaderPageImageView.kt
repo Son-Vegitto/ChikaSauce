@@ -1,16 +1,56 @@
 package org.koitharu.kotatsu.reader.ui.pager.standard
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.PointF
 import android.util.AttributeSet
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import kotlin.math.abs
 
 class ReaderPageImageView @JvmOverloads constructor(
 	context: Context,
 	attrs: AttributeSet? = null,
 ) : SubsamplingScaleImageView(context, attrs) {
 
+	private var defaultScale = 0f
+	private var defaultCenter: PointF? = null
+	private var defaultMaxScale = 0f
+	private var defaultPanLimit = PAN_LIMIT_INSIDE
+
+	fun setDefaultViewport(scale: Float, center: PointF) {
+		if (scale <= 0f) return
+		defaultScale = scale
+		defaultCenter = PointF(center)
+		defaultMaxScale = maxScale
+		defaultPanLimit = panLimit
+	}
+
+	fun updateDefaultScaleAndCenter(scale: Float, center: PointF) {
+		if (scale <= 0f) return
+		defaultScale = scale
+		defaultCenter = PointF(center)
+	}
+
+	fun resetToDefaultViewport() {
+		if (!isReady || defaultScale <= 0f) return
+		val center = defaultCenter ?: return
+		maxScale = defaultMaxScale
+		panLimit = defaultPanLimit
+		setScaleAndCenter(defaultScale, center)
+	}
+
+	fun resetToDefaultViewportIfAtDefaultScale() {
+		if (isAtDefaultScale()) normalizeDefaultViewport()
+	}
+
+	override fun onDraw(canvas: Canvas) {
+		super.onDraw(canvas)
+		if (isAtDefaultScale()) normalizeDefaultViewport()
+	}
+
 	override fun canScrollHorizontally(direction: Int): Boolean {
-		if (!isReady || !isPanEnabled || minScale <= 0f || scale <= minScale * MIN_PAN_SCALE) {
+		if (!isReady || !isPanEnabled || minScale <= 0f || !isZoomed()) {
+			normalizeDefaultViewport()
 			return false
 		}
 		val topLeft = sourceToViewCoord(0f, 0f) ?: return false
@@ -27,7 +67,32 @@ class ReaderPageImageView @JvmOverloads constructor(
 		}
 	}
 
+	private fun isZoomed(): Boolean {
+		val baseline = if (defaultScale > 0f) defaultScale else minScale
+		return baseline > 0f && scale > baseline + SCALE_EPSILON
+	}
+
+	private fun isAtDefaultScale(): Boolean =
+		isReady && defaultScale > 0f && scale <= defaultScale + SCALE_EPSILON
+
+	private fun normalizeDefaultViewport() {
+		if (!isAtDefaultScale()) return
+		val center = defaultCenter ?: return
+		val currentCenter = getCenter() ?: return
+		if (
+			scale == defaultScale &&
+			maxScale == defaultMaxScale &&
+			panLimit == defaultPanLimit &&
+			abs(currentCenter.x - center.x) <= CENTER_EPSILON &&
+			abs(currentCenter.y - center.y) <= CENTER_EPSILON
+		) {
+			return
+		}
+		resetToDefaultViewport()
+	}
+
 	private companion object {
-		const val MIN_PAN_SCALE = 1.02f
+		const val SCALE_EPSILON = 0.01f
+		const val CENTER_EPSILON = 0.01f
 	}
 }

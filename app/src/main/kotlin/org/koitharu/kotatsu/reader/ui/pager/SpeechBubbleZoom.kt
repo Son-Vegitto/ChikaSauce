@@ -42,6 +42,7 @@ import org.koitharu.kotatsu.reader.detection.hasSingleFullPagePanel
 import org.koitharu.kotatsu.reader.detection.needsPanelQuadrantFallback
 import org.koitharu.kotatsu.reader.detection.panelQuadrants
 import org.koitharu.kotatsu.reader.detection.PanelSource
+import org.koitharu.kotatsu.reader.ui.pager.standard.ReaderPageImageView
 import org.koitharu.kotatsu.reader.ui.pager.webtoon.WebtoonImageView
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -573,6 +574,7 @@ internal class SpeechBubbleZoom(
 					targetByImage.forEach { (image, target) -> restoreConstraints(image, target) }
 					hideOverviewLayers(targetByImage.keys)
 				}
+				targetByImage.keys.forEach { (it as? ReaderPageImageView)?.resetToDefaultViewportIfAtDefaultScale() }
 				onComplete()
 			}
 			if (pending.isEmpty()) {
@@ -634,6 +636,14 @@ internal class SpeechBubbleZoom(
 			if (nextSelection == activeSelection && nextAttached == attached) {
 				return true
 			}
+			animationGeneration++
+			animatingImages.clear()
+			val nextIdentities = nextAttached.toMap()
+			attached.forEach { (image, identity) ->
+				if (nextIdentities[image] != identity) {
+					(image as? ReaderPageImageView)?.resetToDefaultViewport()
+				}
+			}
 			focusedImage = null
 			visible = current
 			attached = nextAttached
@@ -666,6 +676,7 @@ internal class SpeechBubbleZoom(
 					if (shownWidth <= 0f || shownHeight <= 0f) continue
 					val fitScale = minOf(image.width / shownWidth, image.height / shownHeight)
 					val fitCenter = PointF(image.sWidth / 2f, image.sHeight / 2f)
+					(image as? ReaderPageImageView)?.updateDefaultScaleAndCenter(fitScale, fitCenter)
 					restingStates[image] = PanelRestingState(fitScale, fitCenter, image.maxScale, image.panLimit)
 					image.setScaleAndCenter(fitScale, fitCenter)
 				}
