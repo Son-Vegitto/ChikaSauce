@@ -145,6 +145,7 @@ internal class SpeechBubbleZoom(
 		private var stops = emptyList<Stop>()
 		private var index = 0
 		private var pendingMove = 0
+		private var pageCompleted = false
 		// Set when the arrows turned the page: going back, the next "previous" starts from its last bubble.
 		private var entering = 0
 		private var enteredAt = 0L
@@ -216,6 +217,7 @@ internal class SpeechBubbleZoom(
 		fun overview() {
 			dismiss()
 			index = 0
+			pageCompleted = false
 			updatePositionButton()
 		}
 
@@ -240,8 +242,26 @@ internal class SpeechBubbleZoom(
 			}
 			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
-			val next = index + delta
+			val next = if (pageCompleted) {
+				pageCompleted = false
+				if (delta > 0) {
+					entering = delta
+					enteredAt = SystemClock.uptimeMillis()
+					turn(delta)
+					return
+				}
+				stops.size
+			} else {
+				index + delta
+			}
 			if (next == 0) return overview()
+			if (index == stops.size && delta > 0) {
+				index = 0
+				pageCompleted = true
+				updatePositionButton()
+				dismiss()
+				return
+			}
 			if (next !in 1..stops.size) {
 				index = 0
 				updatePositionButton()
