@@ -1,6 +1,7 @@
 package org.koitharu.kotatsu.reader.ui.pager
 
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -558,7 +559,6 @@ internal class SpeechBubbleZoom(
 					if (resting != null) targetByImage[image] = resting
 				}
 			}
-			if (!deferConstraintRestore) hideOverviewLayers(targetByImage.keys)
 			val generation = ++animationGeneration
 			val pending = targetByImage.filter { (image, target) ->
 				image.isReady && image.isShown && (
@@ -572,7 +572,6 @@ internal class SpeechBubbleZoom(
 			fun complete() {
 				if (deferConstraintRestore) {
 					targetByImage.forEach { (image, target) -> restoreConstraints(image, target) }
-					hideOverviewLayers(targetByImage.keys)
 				}
 				targetByImage.keys.forEach { (it as? ReaderPageImageView)?.resetToDefaultViewportIfAtDefaultScale() }
 				onComplete()
