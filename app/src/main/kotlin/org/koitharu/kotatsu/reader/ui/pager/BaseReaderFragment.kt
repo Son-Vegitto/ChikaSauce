@@ -115,6 +115,8 @@ abstract class BaseReaderFragment<B : ViewBinding> : BaseFragment<B>(), ZoomCont
 
 	abstract fun getCurrentState(): ReaderState?
 
+	open fun isPageSelectionSettled(): Boolean = !isRestoringPosition
+
 	protected abstract fun onCreateAdapter(): BaseReaderAdapter<*>?
 
 	protected abstract suspend fun onPagesChanged(pages: List<ReaderPage>, pendingState: ReaderState?)

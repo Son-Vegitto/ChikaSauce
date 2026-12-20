@@ -141,6 +141,10 @@ open class DoubleReaderFragment : BaseReaderFragment<FragmentReaderDoubleBinding
 		)
 	}
 
+	override fun isPageSelectionSettled(): Boolean =
+		super.isPageSelectionSettled() &&
+			viewBinding?.recyclerView?.scrollState == RecyclerView.SCROLL_STATE_IDLE
+
 	protected open fun notifyPageChanged(lowerPos: Int, upperPos: Int) {
 		viewModel.onCurrentPageChanged(lowerPos, upperPos)
 	}

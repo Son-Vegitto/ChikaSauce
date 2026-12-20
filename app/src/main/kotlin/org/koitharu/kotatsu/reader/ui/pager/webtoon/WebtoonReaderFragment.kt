@@ -181,6 +181,9 @@ class WebtoonReaderFragment : BaseReaderFragment<FragmentReaderWebtoonBinding>()
 		)
 	}
 
+	override fun isPageSelectionSettled(): Boolean =
+		super.isPageSelectionSettled() && viewBinding?.recyclerView?.scrollState == RecyclerView.SCROLL_STATE_IDLE
+
 	override fun onZoomIn() {
 		viewBinding?.frame?.onZoomIn()
 	}

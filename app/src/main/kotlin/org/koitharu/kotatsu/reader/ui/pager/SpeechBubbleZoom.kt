@@ -50,11 +50,15 @@ import kotlin.math.roundToInt
 
 /** A temporary close-up. The pager, scroll position and the user's own zoom never move. */
 private val LTR_TAGS = setOf("manhwa", "manhua", "webtoon", "webtoons", "comic", "comics", "western", "манхва", "маньхуа", "комикс", "комиксы")
-private typealias PageIdentity = Triple<Long, Long, Boolean>
+internal typealias PageIdentity = Triple<Long, Long, Boolean>
 
 internal enum class BubbleZoomResult { MISS, DETECTED, OPENED }
 
-internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader: ViewGroup) : OnBackPressedCallback(false) {
+internal class SpeechBubbleZoom(
+	private val root: ViewGroup,
+	private val reader: ViewGroup,
+	private val activePages: () -> Set<PageIdentity>?,
+) : OnBackPressedCallback(false) {
 	private var animation: ValueAnimator? = null
 
 	override fun handleOnBackPressed() {
@@ -80,15 +84,26 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		}
 	}
 
-	private fun pages() = reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
+	private fun pages(): List<Page> {
+		val active = activePages() ?: return emptyList()
+		return reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
 		.filter { it.isShown && it.isReady && it.getTag(R.id.tag_pdf_layer) == null }
-		.mapNotNull { it.visiblePage() }.toList()
+		.mapNotNull { it.visiblePage() }
+		.filter { it.identity in active }
+		.toList()
+	}
+
+	private fun isCurrentSelection(expected: List<Page>): Boolean {
+		val expectedPages = expected.map { it.image to it.identity }
+		return pages().map { it.image to it.identity } == expectedPages
+	}
 
 	private fun scanPages() = reader.descendants.filterIsInstance<SubsamplingScaleImageView>()
 		.filter { it.isShown && it.isReady && it.getTag(R.id.tag_pdf_layer) == null }
 		.mapNotNull { it.visiblePage(includeOffscreen = true) }.toList()
 
-	fun hasPageAt(rawX: Float, rawY: Float) = pages().any { it.bounds.contains(rawX, rawY) }
+	fun pageIdentityAt(rawX: Float, rawY: Float): PageIdentity? =
+		pages().firstOrNull { it.bounds.contains(rawX, rawY) }?.identity
 
 	private fun room(): RectF? {
 		val insets = ViewCompat.getRootWindowInsets(root)?.getInsets(
@@ -223,6 +238,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				pendingMove = delta
 				return
 			}
+			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
 			val next = index + delta
 			if (next == 0) return overview()
@@ -296,6 +312,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 						if (target.fit(space) >= 1.1f) result.add(Stop(sources, target))
 					}
 				}
+				if (!isCurrentSelection(current)) return@launch
 				stops = result
 				job = null
 				val queued = pendingMove
@@ -403,6 +420,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				pendingMove = delta
 				return
 			}
+			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
 			val next = index + delta
 			val lastSlot = stops.size + 1
@@ -567,6 +585,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 					}
 					result += page.toPanelStops(stops, space)
 				}
+				if (!isCurrentSelection(current)) return@launch
 				stops = result
 				job = null
 				val queued = pendingMove
@@ -678,7 +697,6 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			if (identity in panelCache || !isAtOverviewScale(nextPage)) return
 			val panels = scanPanels(nextPage, rtl) ?: return
 			if (nextPage.image.isShown && nextPage.image.readerPageIdentity() == identity) {
-				panelCache.clear()
 				panelCache[identity] = panels
 			}
 		}
@@ -725,9 +743,17 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		}
 	}
 
-	suspend fun show(rawX: Float, rawY: Float, showAt: Long, zoomLevel: Int): BubbleZoomResult {
+	suspend fun show(
+		rawX: Float,
+		rawY: Float,
+		showAt: Long,
+		zoomLevel: Int,
+		expectedPage: PageIdentity,
+	): BubbleZoomResult {
 		val pages = pages()
-		val page = pages.firstOrNull { it.bounds.contains(rawX, rawY) } ?: return BubbleZoomResult.MISS
+		val page = pages.firstOrNull {
+			it.identity == expectedPage && it.bounds.contains(rawX, rawY)
+		} ?: return BubbleZoomResult.MISS
 		val center = page.image.getCenter()
 		// A webtoon balloon can straddle two image files. A two-page spread cannot.
 		val sources = if (page.image is WebtoonImageView) pages else listOf(page)
@@ -811,7 +837,9 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		} else found
 		// Count detection time toward the hold. A slow result can open immediately.
 		delay(showAt - SystemClock.uptimeMillis())
-		if (!page.image.isShown || page.image.getCenter() != center || page.image.visiblePage() != page) {
+		if (!page.image.isShown || page.image.getCenter() != center ||
+			page.image.visiblePage() != page || activePages()?.contains(expectedPage) != true
+		) {
 			return BubbleZoomResult.DETECTED
 		}
 		return if (enlarge(sources, target, page, center, room, zoomLevel)) {

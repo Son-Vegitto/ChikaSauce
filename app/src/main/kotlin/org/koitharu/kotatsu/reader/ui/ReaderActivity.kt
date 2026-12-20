@@ -119,6 +119,7 @@ import org.koitharu.kotatsu.reader.ui.epub.EpubReaderFragment
 import org.koitharu.kotatsu.reader.ui.tts.ReaderTts
 import org.koitharu.kotatsu.reader.ui.tts.ReaderTtsService
 import org.koitharu.kotatsu.reader.ui.pager.BubbleZoomResult
+import org.koitharu.kotatsu.reader.ui.pager.PageIdentity
 import org.koitharu.kotatsu.reader.ui.pager.PdfPageLayer
 import org.koitharu.kotatsu.reader.ui.pager.ReaderPage
 import org.koitharu.kotatsu.reader.ui.pager.ReaderUiState
@@ -710,17 +711,41 @@ class ReaderActivity :
         invalidateOptionsMenu()
     }
 
-    private fun zoomController() = bubbleZoom ?: SpeechBubbleZoom(viewBinding.root, viewBinding.container).also {
+    private fun zoomController() = bubbleZoom ?: SpeechBubbleZoom(
+        viewBinding.root,
+        viewBinding.container,
+        ::activeReaderPageIdentities,
+    ).also {
         onBackPressedDispatcher.addCallback(this, it)
         bubbleZoom = it
+    }
+
+    private fun activeReaderPageIdentities(): Set<PageIdentity>? {
+        val reader = readerManager.currentReader ?: return null
+        if (!reader.isPageSelectionSettled()) return null
+        val state = reader.getCurrentState() ?: return null
+        val page = viewModel.content.value.pages.firstOrNull {
+            it.chapterId == state.chapterId && it.index == state.page
+        } ?: return null
+        return setOf(
+            Triple(page.chapterId, page.id, false),
+            Triple(page.chapterId, page.id, true),
+        )
     }
 
     override fun onBubbleTap(rawX: Float, rawY: Float, onMiss: () -> Unit): Boolean {
         if (!canZoomSpeechBubble(rawX, rawY, allowPanelGuide = true)) return false
         val zoom = zoomController()
-        if (!zoom.hasPageAt(rawX, rawY)) return false
+        val pageIdentity = zoom.pageIdentityAt(rawX, rawY) ?: return false
         bubbleJob = lifecycleScope.launch {
-            if (zoom.show(rawX, rawY, SystemClock.uptimeMillis(), settings.speechBubbleZoomLevel) == BubbleZoomResult.MISS) {
+            if (zoom.show(
+                    rawX,
+                    rawY,
+                    SystemClock.uptimeMillis(),
+                    settings.speechBubbleZoomLevel,
+                    pageIdentity,
+                ) == BubbleZoomResult.MISS
+            ) {
                 onMiss()
             }
         }
@@ -730,8 +755,9 @@ class ReaderActivity :
     override fun onBubbleHold(rawX: Float, rawY: Float, showAt: Long): Boolean {
         if (!canZoomSpeechBubble(rawX, rawY)) return false
         val zoom = zoomController()
+        val pageIdentity = zoom.pageIdentityAt(rawX, rawY) ?: return false
         bubbleJob = lifecycleScope.launch {
-            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleZoomLevel) == BubbleZoomResult.OPENED) {
+            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleZoomLevel, pageIdentity) == BubbleZoomResult.OPENED) {
                 viewBinding.root.hapticFeedback(HapticEffect.LONG_PRESS)
             }
         }

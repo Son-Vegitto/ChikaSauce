@@ -246,6 +246,9 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 		)
 	}
 
+	override fun isPageSelectionSettled(): Boolean =
+		super.isPageSelectionSettled() && viewBinding?.pager?.scrollState == ViewPager2.SCROLL_STATE_IDLE
+
 	protected open fun onWheelScroll(axisValue: Float) {
 		switchPageBy(-axisValue.sign.toInt())
 	}
