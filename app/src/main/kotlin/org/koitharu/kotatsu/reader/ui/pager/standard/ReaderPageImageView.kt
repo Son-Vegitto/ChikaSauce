@@ -58,7 +58,7 @@ class ReaderPageImageView @JvmOverloads constructor(
 
 	override fun canScrollHorizontally(direction: Int): Boolean {
 		if (!isReady || !isPanEnabled || minScale <= 0f || !isZoomed()) {
-			if (isAtOrBelowDefaultScale()) normalizeDefaultViewport()
+			if (!guidedTransitionRunning && isAtOrBelowDefaultScale()) normalizeDefaultViewport()
 			return false
 		}
 		val topLeft = sourceToViewCoord(0f, 0f) ?: return false

@@ -20,11 +20,10 @@ class TapGridAreaTest {
 	}
 
 	@Test
-	fun `panel tap progression follows reading direction`() {
-		assertEquals(1, TapGridArea.CENTER_RIGHT.panelNavigationDelta(isRightToLeft = false))
-		assertEquals(-1, TapGridArea.CENTER_LEFT.panelNavigationDelta(isRightToLeft = false))
-		assertEquals(-1, TapGridArea.CENTER_RIGHT.panelNavigationDelta(isRightToLeft = true))
-		assertEquals(1, TapGridArea.CENTER_LEFT.panelNavigationDelta(isRightToLeft = true))
-		assertNull(TapGridArea.CENTER.panelNavigationDelta(isRightToLeft = true))
+	fun `physical tap direction stays independent from panel reading order`() {
+		assertEquals(1, TapGridArea.CENTER_RIGHT.navigationDelta())
+		assertEquals(-1, TapGridArea.CENTER_LEFT.navigationDelta())
+		assertEquals(1, TapGridArea.TOP_RIGHT.navigationDelta())
+		assertEquals(-1, TapGridArea.BOTTOM_LEFT.navigationDelta())
 	}
 }

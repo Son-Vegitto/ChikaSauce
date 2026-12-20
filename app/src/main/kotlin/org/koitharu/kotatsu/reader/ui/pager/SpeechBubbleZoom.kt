@@ -1,5 +1,7 @@
 package org.koitharu.kotatsu.reader.ui.pager
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,7 +14,6 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.view.animation.Interpolator
 import androidx.activity.OnBackPressedCallback
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.withSave
@@ -22,7 +23,6 @@ import androidx.core.view.ancestors
 import androidx.core.view.descendants
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import com.davemorrissey.labs.subscaleview.OnAnimationEventListener
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -443,7 +443,9 @@ internal class SpeechBubbleZoom(
 		private var enteredAt = 0L
 		private var focusedImage: SubsamplingScaleImageView? = null
 		private var animationGeneration = 0
+		private var panelAnimation: ValueAnimator? = null
 		private val animatingImages = HashSet<SubsamplingScaleImageView>()
+		private val originalAlphas = HashMap<SubsamplingScaleImageView, Float>()
 
 		init {
 			root.viewTreeObserver.addOnPreDrawListener(this)
@@ -455,34 +457,36 @@ internal class SpeechBubbleZoom(
 			preScanJob?.cancel()
 			preScanJob = null
 			pendingMove = 0
-			focusedImage = null
+			animationGeneration++
+			panelAnimation?.cancel()
+			panelAnimation = null
 			panelCache.clear()
 			restoreOriginalState()
 			progressByPage.clear()
 		}
 
 		fun overview() {
-			restoreOverview(deferConstraintRestore = true) {
+			restoreOverview {
 				index = 0
 			}
 		}
 
 		fun step(delta: Int) = move(delta)
 
-		private fun restoreOverview(
-			deferConstraintRestore: Boolean = false,
-			onComplete: () -> Unit = {},
-		) {
+		private fun restoreOverview(onComplete: () -> Unit = {}) {
 			val targets = restingStates.map { it.key to it.value }
-			animateTargets(targets, deferConstraintRestore) {
+			animateTargets(targets) {
 				focusedImage = null
+				restoreOriginalAlphas()
 				onComplete()
 			}
 		}
 
 		private fun restoreOriginalState() {
-			focusedImage = null
-			animateTargets(originalStates.values.map { it.image to it.state }) {}
+			animateTargets(originalStates.values.map { it.image to it.state }) {
+				focusedImage = null
+				restoreOriginalAlphas()
+			}
 		}
 
 		private fun restoreConstraints(image: SubsamplingScaleImageView, resting: PanelRestingState) {
@@ -510,7 +514,7 @@ internal class SpeechBubbleZoom(
 				return
 			}
 			if (next == 0 || next == lastSlot) {
-				restoreOverview(deferConstraintRestore = true) {
+				restoreOverview {
 					index = next
 					visible.mapNotNull { it.identity }.forEach { identity ->
 						progressByPage[identity] = if (next == 0) {
@@ -546,11 +550,13 @@ internal class SpeechBubbleZoom(
 
 		private fun animateTargets(
 			targets: List<Pair<SubsamplingScaleImageView, PanelRestingState>>,
-			deferConstraintRestore: Boolean = false,
 			onComplete: () -> Unit,
 		) {
 			val targetByImage = LinkedHashMap<SubsamplingScaleImageView, PanelRestingState>()
 			targets.forEach { (image, target) -> targetByImage[image] = target }
+			val generation = ++animationGeneration
+			panelAnimation?.cancel()
+			panelAnimation = null
 			animatingImages.removeAll { !it.isShown }
 			animatingImages.forEach { image ->
 				if (image !in targetByImage) {
@@ -559,7 +565,6 @@ internal class SpeechBubbleZoom(
 					if (resting != null) targetByImage[image] = resting
 				}
 			}
-			val generation = ++animationGeneration
 			val pending = targetByImage.filter { (image, target) ->
 				image.isReady && image.isShown && (
 					image in animatingImages ||
@@ -569,61 +574,106 @@ internal class SpeechBubbleZoom(
 						} != false
 					)
 			}
-			fun complete() {
-				if (deferConstraintRestore) {
-					targetByImage.forEach { (image, target) -> restoreConstraints(image, target) }
+			val focused = focusedImage
+			(visible.map { it.image } + targetByImage.keys).distinct().forEach { image ->
+				val alpha = originalAlphas.getOrPut(image) { image.alpha }
+				if (focused != null) image.alpha = if (image === focused) alpha else 0f
+			}
+
+			data class ViewMotion(
+				val image: SubsamplingScaleImageView,
+				val target: PanelRestingState,
+				val startScaleX: Float,
+				val startScaleY: Float,
+				val startTranslationX: Float,
+				val startTranslationY: Float,
+				val end: PanelViewTransform,
+			)
+
+			val motions = pending.map { (image, target) ->
+				image.pivotX = image.width / 2f
+				image.pivotY = image.height / 2f
+				val currentCenter = checkNotNull(
+					image.sourceToViewCoord(target.center.x, target.center.y),
+				) {
+					"Ready panel image must map source coordinates to its view"
 				}
-				targetByImage.keys.forEach { image ->
+				val pivot = PanelSourcePoint(image.pivotX, image.pivotY)
+				val end = panelViewTransform(
+					currentScale = image.scale,
+					targetScale = target.scale,
+					currentCenter = PanelSourcePoint(currentCenter.x, currentCenter.y),
+					pivot = pivot,
+				)
+				ViewMotion(
+					image = image,
+					target = target,
+					startScaleX = image.scaleX,
+					startScaleY = image.scaleY,
+					startTranslationX = image.translationX,
+					startTranslationY = image.translationY,
+					end = end,
+				)
+			}
+
+			fun complete() {
+				if (generation != animationGeneration) return
+				motions.forEach { motion ->
+					motion.image.setScaleAndCenter(motion.target.scale, motion.target.center)
+					motion.image.scaleX = 1f
+					motion.image.scaleY = 1f
+					motion.image.translationX = 0f
+					motion.image.translationY = 0f
+				}
+				targetByImage.forEach { (image, target) ->
+					restoreConstraints(image, target)
 					(image as? ReaderPageImageView)?.endGuidedTransition()
 				}
+				targetByImage.keys.forEach(animatingImages::remove)
+				panelAnimation = null
 				onComplete()
+				val queued = pendingMove
+				pendingMove = 0
+				if (queued != 0) move(queued)
 			}
 			if (pending.isEmpty()) {
 				complete()
 				return
 			}
-			var remaining = pending.size
-			pending.forEach { (image, target) ->
-				if (!deferConstraintRestore) restoreConstraints(image, target)
+			motions.forEach { motion ->
+				val image = motion.image
+				image.maxScale = maxOf(image.maxScale, motion.target.maxScale, motion.target.scale)
+				image.panLimit = SubsamplingScaleImageView.PAN_LIMIT_OUTSIDE
 				(image as? ReaderPageImageView)?.beginGuidedTransition()
 				animatingImages.add(image)
-				var finished = false
-				fun finish() {
-					if (finished) return
-					finished = true
-					if (generation != animationGeneration) return
-					animatingImages.remove(image)
-					remaining--
-					if (remaining == 0) {
-						complete()
-						val queued = pendingMove
-						pendingMove = 0
-						if (queued != 0) move(queued)
-					}
-				}
-				val animation = image.animateScaleAndCenter(target.scale, target.center)
-				if (animation == null) {
-					finish()
-				} else {
-					val zoomInInterpolator = FastOutSlowInInterpolator()
-					val interpolator = if (target.scale < image.scale) {
-						Interpolator { fraction ->
-							reversePanelCameraProgress(fraction, zoomInInterpolator::getInterpolation)
-						}
-					} else {
-						zoomInInterpolator
-					}
-					animation
-						.withDuration(360)
-						.withInterpolator(interpolator)
-						.withOnAnimationEventListener(object : OnAnimationEventListener {
-							override fun onComplete() = finish()
-							override fun onInterruptedByUser() = finish()
-							override fun onInterruptedByNewAnim() = finish()
-						})
-						.start()
-				}
 			}
+			val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+				duration = 360
+				interpolator = FastOutSlowInInterpolator()
+				addUpdateListener { valueAnimator ->
+					val fraction = valueAnimator.animatedValue as Float
+					motions.forEach { motion ->
+						motion.image.scaleX =
+							motion.startScaleX + (motion.end.scale - motion.startScaleX) * fraction
+						motion.image.scaleY =
+							motion.startScaleY + (motion.end.scale - motion.startScaleY) * fraction
+						motion.image.translationX =
+							motion.startTranslationX + (motion.end.translationX - motion.startTranslationX) * fraction
+						motion.image.translationY =
+							motion.startTranslationY + (motion.end.translationY - motion.startTranslationY) * fraction
+					}
+				}
+				addListener(object : AnimatorListenerAdapter() {
+					override fun onAnimationEnd(animation: Animator) = complete()
+				})
+			}
+			panelAnimation = animator
+			animator.start()
+		}
+
+		private fun restoreOriginalAlphas() {
+			originalAlphas.forEach { (image, alpha) -> image.alpha = alpha }
+			originalAlphas.clear()
 		}
 
 		override fun onPreDraw(): Boolean {
@@ -639,7 +689,16 @@ internal class SpeechBubbleZoom(
 				return true
 			}
 			animationGeneration++
+			panelAnimation?.cancel()
+			panelAnimation = null
+			animatingImages.forEach { image ->
+				image.scaleX = 1f
+				image.scaleY = 1f
+				image.translationX = 0f
+				image.translationY = 0f
+			}
 			animatingImages.clear()
+			restoreOriginalAlphas()
 			val nextIdentities = nextAttached.toMap()
 			attached.forEach { (image, identity) ->
 				if (nextIdentities[image] != identity || identity != null && identity !in nextSelection) {

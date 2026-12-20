@@ -19,9 +19,28 @@ class PanelViewportTransformTest {
 	}
 
 	@Test
-	fun `zoom-out progress reverses the zoom-in interpolation`() {
-		assertEquals(0f, reversePanelCameraProgress(0f) { it * it }, 0.0001f)
-		assertEquals(0.36f, reversePanelCameraProgress(0.2f) { it * it }, 0.0001f)
-		assertEquals(1f, reversePanelCameraProgress(1f) { it * it }, 0.0001f)
+	fun `compositor transform maps target camera center to the view pivot`() {
+		assertEquals(
+			PanelViewTransform(2f, 60f, 60f),
+			panelViewTransform(
+				currentScale = 1f,
+				targetScale = 2f,
+				currentCenter = PanelSourcePoint(20f, 30f),
+				pivot = PanelSourcePoint(50f, 60f),
+			),
+		)
+	}
+
+	@Test
+	fun `compositor transform also maps zoomed camera back to overview`() {
+		assertEquals(
+			PanelViewTransform(0.5f, -15f, -20f),
+			panelViewTransform(
+				currentScale = 2f,
+				targetScale = 1f,
+				currentCenter = PanelSourcePoint(80f, 100f),
+				pivot = PanelSourcePoint(50f, 60f),
+			),
+		)
 	}
 }

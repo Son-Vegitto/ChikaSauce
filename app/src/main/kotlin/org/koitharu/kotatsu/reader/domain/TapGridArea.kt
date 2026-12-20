@@ -21,6 +21,3 @@ internal fun TapGridArea.navigationDelta(): Int? {
 	}
 	return if (isLeftSide) -1 else 1
 }
-
-internal fun TapGridArea.panelNavigationDelta(isRightToLeft: Boolean): Int? =
-	navigationDelta()?.let { if (isRightToLeft) -it else it }

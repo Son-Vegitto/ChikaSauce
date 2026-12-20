@@ -111,7 +111,6 @@ import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.reader.data.TapGridSettings
 import org.koitharu.kotatsu.reader.domain.TapGridArea
 import org.koitharu.kotatsu.reader.domain.navigationDelta
-import org.koitharu.kotatsu.reader.domain.panelNavigationDelta
 import org.koitharu.kotatsu.reader.domain.UpscaleEffect
 import org.koitharu.kotatsu.reader.detection.MlPanelDetector
 import org.koitharu.kotatsu.reader.ui.upscale.UpscalePreviewDialog
@@ -840,10 +839,9 @@ class ReaderActivity :
             val panel = panelGuide
             val bubble = bubbleGuide
             val navigationDelta = area.navigationDelta()
-            val panelDelta = panel?.let { area.panelNavigationDelta(isPanelReadingRightToLeft()) }
             when {
-                panel != null && panelDelta != null -> {
-                    panel.step(panelDelta)
+                panel != null && navigationDelta != null -> {
+                    panel.step(navigationDelta)
                     true
                 }
                 bubble != null && navigationDelta != null -> {
