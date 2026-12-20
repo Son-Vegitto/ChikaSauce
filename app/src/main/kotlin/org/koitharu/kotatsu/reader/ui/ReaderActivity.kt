@@ -737,28 +737,63 @@ class ReaderActivity :
         if (!canZoomSpeechBubble(rawX, rawY, allowPanelGuide = true)) return false
         val zoom = zoomController()
         val pageIdentity = zoom.pageIdentityAt(rawX, rawY) ?: return false
-        bubbleJob = lifecycleScope.launch {
-            if (zoom.show(
-                    rawX,
-                    rawY,
-                    SystemClock.uptimeMillis(),
-                    settings.speechBubbleZoomLevel,
-                    pageIdentity,
-                ) == BubbleZoomResult.MISS
-            ) {
-                onMiss()
-            }
-        }
+        openBubbleAt(zoom, pageIdentity, rawX, rawY, onMiss = onMiss)
         return true
     }
 
-    override fun onBubbleHold(rawX: Float, rawY: Float, showAt: Long): Boolean {
-        if (!canZoomSpeechBubble(rawX, rawY)) return false
-        val zoom = zoomController()
-        val pageIdentity = zoom.pageIdentityAt(rawX, rawY) ?: return false
+    override fun onBubbleTapWhileOpen(rawX: Float, rawY: Float) {
+        val zoom = bubbleZoom ?: return
+        if (!canZoomSpeechBubble(rawX, rawY, allowPanelGuide = true)) {
+            zoom.dismiss()
+            return
+        }
+        val pageIdentity = zoom.pageIdentityAt(rawX, rawY)
+        if (pageIdentity == null || zoom.isLastBubbleAt(pageIdentity, rawX, rawY)) {
+            zoom.dismiss()
+            return
+        }
+        openBubbleAt(zoom, pageIdentity, rawX, rawY, dismissOnFailure = true) { zoom.dismiss() }
+    }
+
+    private fun openBubbleAt(
+        zoom: SpeechBubbleZoom,
+        pageIdentity: PageIdentity,
+        rawX: Float,
+        rawY: Float,
+        dismissOnFailure: Boolean = false,
+        onMiss: () -> Unit,
+    ) {
         bubbleJob = lifecycleScope.launch {
-            if (zoom.show(rawX, rawY, showAt, settings.speechBubbleZoomLevel, pageIdentity) == BubbleZoomResult.OPENED) {
+            val result = zoom.show(
+                rawX,
+                rawY,
+                SystemClock.uptimeMillis(),
+                settings.speechBubbleZoomLevel,
+                pageIdentity,
+            )
+            if (result == BubbleZoomResult.MISS || dismissOnFailure && result != BubbleZoomResult.OPENED) {
+                onMiss()
+            }
+        }
+    }
+
+    override fun onBubbleHold(rawX: Float, rawY: Float, showAt: Long): Boolean {
+        if (!canZoomSpeechBubble(rawX, rawY)) {
+            bubbleZoom?.dismiss()
+            return false
+        }
+        val zoom = zoomController()
+        val pageIdentity = zoom.pageIdentityAt(rawX, rawY)
+        if (pageIdentity == null) {
+            if (zoom.isEnabled) zoom.dismiss()
+            return false
+        }
+        bubbleJob = lifecycleScope.launch {
+            val result = zoom.show(rawX, rawY, showAt, settings.speechBubbleZoomLevel, pageIdentity)
+            if (result == BubbleZoomResult.OPENED) {
                 viewBinding.root.hapticFeedback(HapticEffect.LONG_PRESS)
+            } else if (zoom.isEnabled) {
+                zoom.dismiss()
             }
         }
         // A miss must not fall through to a tap zone or its long-press action.
@@ -834,13 +869,12 @@ class ReaderActivity :
 
     override fun onProcessTouch(rawX: Int, rawY: Int): Boolean {
         // Panel stepping keeps its place on this page: the next tap continues after the last stop.
-        dismissBubble()
         // the gesture insets are window-relative, raw coordinates are screen-relative (split-screen)
         val location = IntArray(2)
         viewBinding.root.getLocationOnScreen(location)
         val x = rawX - location[0]
         val y = rawY - location[1]
-        return if (
+        val shouldDispatch = if (
             x <= gestureInsets.left ||
             y <= gestureInsets.top ||
             x >= viewBinding.root.width - gestureInsets.right ||
@@ -857,6 +891,12 @@ class ReaderActivity :
                 it.hasGlobalPoint(rawX, rawY) && it.getTag(R.id.tag_epub_selectable_text) != true
             } != false
         }
+        val deferBubbleDismiss = bubbleZoom?.isEnabled == true &&
+            settings.isSpeechBubbleZoomEnabled &&
+            !settings.isSequentialBubbleSteppingEnabled &&
+            shouldDispatch
+        if (!deferBubbleDismiss) dismissBubble()
+        return shouldDispatch
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

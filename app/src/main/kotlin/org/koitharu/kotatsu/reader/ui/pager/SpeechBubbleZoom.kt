@@ -60,6 +60,7 @@ internal class SpeechBubbleZoom(
 	private val activePages: () -> Set<PageIdentity>?,
 ) : OnBackPressedCallback(false) {
 	private var animation: ValueAnimator? = null
+	private var lastBubble: Pair<PageIdentity?, RectF>? = null
 
 	override fun handleOnBackPressed() {
 		dismiss()
@@ -104,6 +105,11 @@ internal class SpeechBubbleZoom(
 
 	fun pageIdentityAt(rawX: Float, rawY: Float): PageIdentity? =
 		pages().firstOrNull { it.bounds.contains(rawX, rawY) }?.identity
+
+	fun isLastBubbleAt(identity: PageIdentity, rawX: Float, rawY: Float): Boolean =
+		lastBubble?.let { (lastIdentity, bounds) ->
+			lastIdentity == identity && bounds.contains(rawX, rawY)
+		} == true
 
 	private fun room(): RectF? {
 		val insets = ViewCompat.getRootWindowInsets(root)?.getInsets(
@@ -423,6 +429,7 @@ internal class SpeechBubbleZoom(
 		private var preScanJob: Job? = null
 		private var visible = emptyList<Page>()
 		private var attached = emptyList<Pair<SubsamplingScaleImageView, PageIdentity?>>()
+		private var activeSelection: Set<PageIdentity>? = null
 		private var stops = emptyList<PanelStop>()
 		private val panelCache = HashMap<PageIdentity, List<Panel>>()
 		private val restingStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
@@ -594,18 +601,19 @@ internal class SpeechBubbleZoom(
 		override fun onPreDraw(): Boolean {
 			val current = pages()
 			val nextAttached = scanPages().map { it.image to it.identity }
+			val nextSelection = activePages() ?: return true
 			originalStates.entries.removeAll { (identity, state) ->
 				state.image.readerPageIdentity() != identity
 			}
-			if (current.map { it.image to it.identity } ==
-				visible.map { it.image to it.identity } &&
-				nextAttached == attached
-			) {
+			// Scale, center, and clipping bounds change on every animation frame. They are
+			// not a page-selection change and must not restart panel detection or reset the image.
+			if (nextSelection == activeSelection && nextAttached == attached) {
 				return true
 			}
 			focusedImage = null
 			visible = current
 			attached = nextAttached
+			activeSelection = nextSelection
 			job?.cancel()
 			preScanJob?.cancel()
 			preScanJob = null
@@ -958,6 +966,7 @@ internal class SpeechBubbleZoom(
 		)
 		if (!crop.intersect(target.patch)) return false
 		if (crop.width() <= 0f || room.width() <= 0f) return false
+		lastBubble = page.identity to RectF(crop)
 		zoom = adjustBubbleZoom(zoom, zoomLevel, crop.width(), room.width())
 		val location = IntArray(2)
 		root.getLocationOnScreen(location)

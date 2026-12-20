@@ -120,6 +120,7 @@ class TapGridDispatcher(
 			return if (listener.shouldDispatchTapAfterBubbleDismiss()) {
 				dispatchTap(rawX, rawY)
 			} else {
+				listener.onBubbleTapWhileOpen(rawX, rawY)
 				true
 			}
 		}
@@ -144,6 +145,11 @@ class TapGridDispatcher(
 	}
 
 	override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+		if (dismissedBubble) {
+			dismissedBubble = false
+			dismissingBubble = false
+			listener.onBubbleCancel()
+		}
 		isDispatching = false // ignore long press after double tap
 		return super.onDoubleTapEvent(e)
 	}
@@ -226,6 +232,9 @@ class TapGridDispatcher(
 
 		/** Sequential stepping can use the tap zone that dismissed its active bubble. */
 		fun shouldDispatchTapAfterBubbleDismiss(): Boolean = false
+
+		/** A regular bubble zoom may switch directly to a different bubble on the same page. */
+		fun onBubbleTapWhileOpen(rawX: Float, rawY: Float) = Unit
 	}
 
 	private companion object {
