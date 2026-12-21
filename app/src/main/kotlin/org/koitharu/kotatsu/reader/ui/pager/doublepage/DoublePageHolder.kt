@@ -70,10 +70,9 @@ class DoublePageHolder(
 			applyDoubleTapZoom()
 			binding.ssiv.colorFilter = settings.colorFilter?.toColorFilter()
 			minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE
-			setScaleAndCenter(
-				minScale,
-				PointF(if (isEven) 0f else sWidth.toFloat(), sHeight / 2f),
-			)
+			val restCenter = PointF(if (isEven) 0f else sWidth.toFloat(), sHeight / 2f)
+			setDefaultViewport(minScale, restCenter)
+			setScaleAndCenter(minScale, restCenter)
 		}
 		alignPageToCenterSeam()
 	}
