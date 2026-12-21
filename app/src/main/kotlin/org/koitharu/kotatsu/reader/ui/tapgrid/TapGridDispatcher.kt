@@ -97,6 +97,13 @@ class TapGridDispatcher(
 		return false
 	}
 
+	override fun onDoubleTap(e: MotionEvent): Boolean {
+		if (isDispatching && !dismissedBubble && !holding) {
+			listener.onDoubleTap(e.rawX, e.rawY)
+		}
+		return super.onDoubleTap(e)
+	}
+
 	private fun clearPendingHold() {
 		pendingHold?.let(rootView::removeCallbacks)
 		pendingHold = null
@@ -212,6 +219,8 @@ class TapGridDispatcher(
 	interface OnGridTouchListener {
 
 		fun onGridTouch(area: TapGridArea, horizontalFraction: Float): Boolean
+
+		fun onDoubleTap(rawX: Float, rawY: Float) = Unit
 
 		fun onGridLongTouch(area: TapGridArea): Boolean
 

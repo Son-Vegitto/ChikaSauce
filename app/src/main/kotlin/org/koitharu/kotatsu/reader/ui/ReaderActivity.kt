@@ -855,6 +855,12 @@ class ReaderActivity :
         }
     }
 
+    override fun onDoubleTap(rawX: Float, rawY: Float) {
+        if (isReaderResumed()) {
+            panelGuide?.onReaderDoubleTap(rawX, rawY)
+        }
+    }
+
     override fun onGridLongTouch(area: TapGridArea): Boolean {
         if (settings.isSpeechBubbleZoomEnabled) return false
         val handled = !readerManager.isEpub && isReaderResumed() && controlDelegate.onGridLongTouch(area)
