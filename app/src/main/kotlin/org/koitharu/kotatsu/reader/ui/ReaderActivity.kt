@@ -27,6 +27,7 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.descendants
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.marginBottom
@@ -110,7 +111,6 @@ import org.koitharu.kotatsu.local.data.isEpub
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.reader.data.TapGridSettings
 import org.koitharu.kotatsu.reader.domain.TapGridArea
-import org.koitharu.kotatsu.reader.domain.navigationDelta
 import org.koitharu.kotatsu.reader.domain.UpscaleEffect
 import org.koitharu.kotatsu.reader.detection.MlPanelDetector
 import org.koitharu.kotatsu.reader.ui.upscale.UpscalePreviewDialog
@@ -124,6 +124,7 @@ import org.koitharu.kotatsu.reader.ui.pager.PdfPageLayer
 import org.koitharu.kotatsu.reader.ui.pager.ReaderPage
 import org.koitharu.kotatsu.reader.ui.pager.ReaderUiState
 import org.koitharu.kotatsu.reader.ui.pager.SpeechBubbleZoom
+import org.koitharu.kotatsu.reader.ui.pager.standard.ReaderPageImageView
 import org.koitharu.kotatsu.reader.ui.tapgrid.TapGridDispatcher
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -818,47 +819,36 @@ class ReaderActivity :
         bubbleZoom?.dismiss(animate)
     }
 
-    override fun onGridTouch(area: TapGridArea, horizontalFraction: Float): Boolean {
+    override fun onGridTouch(area: TapGridArea): Boolean {
         if (!isReaderResumed()) return false
-        if (area == TapGridArea.CENTER) {
-            toggleUiVisibility()
-            return true
-        }
-        return if (readerManager.isEpub) {
-            if (settings.isEpubPagedTapGesturesEnabled && settings.epubReadingMode != EPUB_MODE_SCROLL) {
-                when {
-                    horizontalFraction < 1f / 3f -> switchPageBy(-1)
-                    horizontalFraction > 2f / 3f -> switchPageBy(1)
-                    else -> toggleUiVisibility()
-                }
-            } else {
-                toggleUiVisibility()
-            }
-            true
-        } else {
-            val panel = panelGuide
-            val bubble = bubbleGuide
-            val navigationDelta = area.navigationDelta()
+        val panel = panelGuide
+        val bubble = bubbleGuide
+        return controlDelegate.onGridTouch(area) { delta ->
             when {
-                panel != null && navigationDelta != null -> {
-                    panel.step(navigationDelta)
-                    true
-                }
-                bubble != null && navigationDelta != null -> {
-                    bubble.step(navigationDelta)
-                    true
-                }
-                else -> controlDelegate.onGridTouch(area) { configuredDelta ->
-                    switchPageBy(navigationDelta ?: configuredDelta)
-                }
+                panel != null -> panel.step(delta)
+                bubble != null -> bubble.step(delta)
+                else -> switchPageBy(delta)
             }
         }
     }
 
     override fun onDoubleTap(rawX: Float, rawY: Float) {
-        if (isReaderResumed()) {
-            panelGuide?.onReaderDoubleTap(rawX, rawY)
+        if (!isReaderResumed()) return
+        val guide = panelGuide
+        if (guide != null) {
+            guide.onReaderDoubleTap(rawX, rawY)
+            return
         }
+        val location = IntArray(2)
+        viewBinding.container.descendants
+            .filterIsInstance<ReaderPageImageView>()
+            .firstOrNull { view ->
+                if (!view.isShown || !view.isReady) return@firstOrNull false
+                view.getLocationOnScreen(location)
+                val x = rawX - location[0]
+                val y = rawY - location[1]
+                x >= 0f && y >= 0f && x <= view.width && y <= view.height
+            }?.onReaderDoubleTap()
     }
 
     override fun onGridLongTouch(area: TapGridArea): Boolean {

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.model.ContentWarning
 import org.koitharu.kotatsu.core.model.FavouriteCategory
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.ListMode
@@ -68,11 +69,26 @@ class FavouritesContainerViewModel @Inject constructor(
 		.withErrorHandling()
 		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(0L), null)
 
+	private val categoryCountsFlow = combine(
+		settings.observeAsFlow(AppSettings.KEY_CONTENT_FILTER) { contentFilter },
+		settings.observeAsFlow(AppSettings.KEY_MIXED_SOURCE_NAMES) { mixedSourceNames },
+	) { filter, mixedSources ->
+		val skipNsfw = filter < ContentWarning.NSFW
+		val excluded = if (filter == ContentWarning.SAFE) mixedSources else emptySet()
+		skipNsfw to excluded
+	}.flatMapLatest { (skipNsfw, excluded) ->
+		favouritesRepository.observeLibraryCategoryCounts(skipNsfw, excluded)
+	}
+		.withErrorHandling()
+		.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.WhileSubscribed(0L), emptyMap())
+
 	val categories: StateFlow<List<FavouriteTabModel>> = combine(
 		categoriesStateFlow.filterNotNull(),
 		observeAllFavouritesVisibility(),
-	) { list, showAll ->
-		list.toUi(showAll)
+		categoryCountsFlow,
+		settings.observeAsFlow(AppSettings.KEY_FAVOURITES_TAB_COUNTS) { isFavouritesTabCountsVisible },
+	) { list, showAll, counts, showCounts ->
+		list.toUi(showAll, if (showCounts) counts else emptyMap())
 	}.onEach { tabs ->
 		val validIds = tabs.mapTo(HashSet(tabs.size)) { it.id }
 		if (tabs.isEmpty()) {
@@ -239,15 +255,16 @@ class FavouritesContainerViewModel @Inject constructor(
 
 	private fun List<FavouriteCategory>.toUi(
 		showAll: Boolean,
+		counts: Map<Long, Int>,
 	): List<FavouriteTabModel> {
 		if (isEmpty()) {
 			return emptyList()
 		}
 		val result = ArrayList<FavouriteTabModel>(if (showAll) size + 1 else size)
 		if (showAll) {
-			result.add(FavouriteTabModel(NO_ID, null))
+			result.add(FavouriteTabModel(NO_ID, null, counts[NO_ID] ?: 0))
 		}
-		mapTo(result) { FavouriteTabModel(it.id, it.title) }
+		mapTo(result) { FavouriteTabModel(it.id, it.title, counts[it.id] ?: 0) }
 		return result
 	}
 

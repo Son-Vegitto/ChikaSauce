@@ -448,6 +448,7 @@ internal class SpeechBubbleZoom(
 		private var focusedImage: SubsamplingScaleImageView? = null
 		private var animationGeneration = 0
 		private var panelAnimation: ValueAnimator? = null
+		private var animationTargets = emptyMap<SubsamplingScaleImageView, PanelRestingState>()
 		private val animatingImages = HashSet<SubsamplingScaleImageView>()
 		private val observedExitViews = HashSet<ReaderPageImageView>()
 
@@ -466,6 +467,7 @@ internal class SpeechBubbleZoom(
 			animationGeneration++
 			panelAnimation?.cancel()
 			panelAnimation = null
+			animationTargets = emptyMap()
 			observedExitViews.forEach { it.onPanelModeExit = null }
 			observedExitViews.clear()
 			panelCache.clear()
@@ -484,8 +486,47 @@ internal class SpeechBubbleZoom(
 		fun onReaderDoubleTap(rawX: Float, rawY: Float) {
 			val page = pages().firstOrNull { it.bounds.contains(rawX, rawY) }
 				?: scanPages().firstOrNull { it.bounds.contains(rawX, rawY) }
+				?: pages().firstOrNull()
 				?: return
-			(page.image as? ReaderPageImageView)?.onReaderDoubleTap()
+			attachExitListener(page.image)
+			val view = page.image as? ReaderPageImageView ?: return
+			settleAnimationForGesture(view)
+			view.onReaderDoubleTap()
+		}
+
+		/**
+		 * Stops an in-flight panel move without snapping to its target. Panel interpolation
+		 * updates SSIV's camera on every frame, so the displayed camera is already current;
+		 * restore constraints and end guided transitions for the interrupted pages.
+		 */
+		private fun settleAnimationForGesture(tapped: ReaderPageImageView) {
+			if (panelAnimation == null && animatingImages.isEmpty()) return
+			animationGeneration++
+			panelAnimation?.cancel()
+			panelAnimation = null
+			pendingMove = 0
+			val targets = animationTargets
+			animationTargets = emptyMap()
+			val animating = animatingImages.toList()
+			animatingImages.clear()
+			val affected = LinkedHashSet<SubsamplingScaleImageView>()
+			affected.addAll(targets.keys)
+			affected.addAll(animating)
+			affected.forEach { image ->
+				val target = targets[image]
+					?: restingStates[image]
+					?: originalStates.values.firstOrNull { it.image === image }?.state
+				if (target != null) restoreConstraints(image, target)
+			}
+			animating.forEach { image ->
+				val view = image as? ReaderPageImageView ?: return@forEach
+				if (image === tapped) {
+					view.endGuidedTransition(image === focusedImage)
+				} else {
+					view.endGuidedTransition(false)
+					view.resetToDefaultViewport()
+				}
+			}
 		}
 
 		private fun setPanelIndex(value: Int) {
@@ -510,7 +551,9 @@ internal class SpeechBubbleZoom(
 			panelResetGeneration++
 			setPanelIndex(0)
 			val previousFocused = focusedImage
+			val animationTargetImages = animationTargets.keys.toList()
 			animationGeneration++
+			animationTargets = emptyMap()
 			panelAnimation?.cancel()
 			panelAnimation = null
 			preScanJob?.cancel()
@@ -520,6 +563,7 @@ internal class SpeechBubbleZoom(
 			enteredAt = 0L
 			val affected = LinkedHashSet<SubsamplingScaleImageView>()
 			affected.addAll(animatingImages)
+			affected.addAll(animationTargetImages)
 			previousFocused?.let(affected::add)
 			source?.let(affected::add)
 			animatingImages.clear()
@@ -649,6 +693,7 @@ internal class SpeechBubbleZoom(
 					else animatingImages.remove(image)
 				}
 			}
+			animationTargets = targetByImage.toMap()
 			val pending = targetByImage.filter { (image, target) ->
 				if (!image.isReady || !image.isShown) return@filter false
 				val center = cameraCenterOf(image)
@@ -685,6 +730,7 @@ internal class SpeechBubbleZoom(
 				}
 				targetByImage.keys.forEach(animatingImages::remove)
 				panelAnimation = null
+				animationTargets = emptyMap()
 				onComplete()
 				targetByImage.keys.forEach { image ->
 					(image as? ReaderPageImageView)?.endGuidedTransition(image === focusedImage)
@@ -749,6 +795,7 @@ internal class SpeechBubbleZoom(
 			animationGeneration++
 			panelAnimation?.cancel()
 			panelAnimation = null
+			animationTargets = emptyMap()
 			val previousAnimating = animatingImages.toList()
 			animatingImages.clear()
 			previousAnimating.forEach { image ->

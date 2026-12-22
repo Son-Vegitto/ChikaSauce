@@ -7,6 +7,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import com.davemorrissey.labs.subscaleview.DefaultOnStateChangedListener
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import java.lang.reflect.Field
 import kotlin.math.abs
 
 class ReaderPageImageView @JvmOverloads constructor(
@@ -26,6 +27,11 @@ class ReaderPageImageView @JvmOverloads constructor(
 	private var hasPendingCamera = false
 	private var cameraRequestVersion = 0L
 	private var handlingPanelExit = false
+	private val animField = field("anim")
+	private val isPanningField = field("isPanning")
+	private val isZoomingField = field("isZooming")
+	private val isQuickScalingField = field("isQuickScaling")
+	private val quickScaleMovedField = field("quickScaleMoved")
 	private val minScaleField = try {
 		SubsamplingScaleImageView::class.java.getDeclaredField("_minScale").apply { isAccessible = true }
 	} catch (_: Exception) {
@@ -65,7 +71,7 @@ class ReaderPageImageView @JvmOverloads constructor(
 		guidedTransitionRunning = false
 		guidedPanelActive = false
 		pendingDoubleTapZoomOut = false
-		releaseTouchInterception()
+		settleInteraction()
 		if (!isReady || defaultScale <= 0f) return
 		val center = defaultCenter ?: return
 		if (defaultMaxScale > 0f) {
@@ -110,6 +116,9 @@ class ReaderPageImageView @JvmOverloads constructor(
 			pendingDoubleTapZoomOut = false
 			return
 		}
+		// SSIV cancels a running fling or interruptible animation itself on the incoming DOWN,
+		// notifying animation listeners, and blocks input during non-interruptible zooms.
+		settleInteraction(cancelAnimation = false)
 		val targetZoom = doubleTapZoomScale.coerceAtMost(maxScale)
 		val zoomIn = scale <= targetZoom * 0.9f || abs(scale - libraryMinScale) <= SCALE_EPSILON
 		pendingDoubleTapZoomOut = !zoomIn
@@ -119,6 +128,7 @@ class ReaderPageImageView @JvmOverloads constructor(
 		guidedTransitionRunning = true
 		// A panel camera move supersedes any double-tap zoom that never started.
 		pendingDoubleTapZoomOut = false
+		settleInteraction()
 	}
 
 	fun endGuidedTransition(keepPanelViewport: Boolean) {
@@ -327,6 +337,17 @@ class ReaderPageImageView @JvmOverloads constructor(
 		}
 	}
 
+	private fun settleInteraction(cancelAnimation: Boolean = true) {
+		if (cancelAnimation) {
+			animField?.set(this, null)
+		}
+		isPanningField?.setBoolean(this, false)
+		isZoomingField?.setBoolean(this, false)
+		isQuickScalingField?.setBoolean(this, false)
+		quickScaleMovedField?.setBoolean(this, false)
+		releaseTouchInterception()
+	}
+
 	private fun releaseTouchInterception() {
 		// SubsamplingScaleImageView declares an internal helper with the same name,
 		// so release through ViewParent directly and let the scroll container intercept again.
@@ -430,6 +451,12 @@ class ReaderPageImageView @JvmOverloads constructor(
 			(height / 2f - translateY) / scale,
 		)
 		return scale to actualCenter
+	}
+
+	private fun field(name: String): Field? = try {
+		SubsamplingScaleImageView::class.java.getDeclaredField(name).apply { isAccessible = true }
+	} catch (_: Exception) {
+		null
 	}
 
 	private fun cameraMatches(

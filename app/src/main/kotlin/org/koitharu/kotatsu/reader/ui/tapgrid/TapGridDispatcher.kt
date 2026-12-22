@@ -145,10 +145,7 @@ class TapGridDispatcher(
 
 	private fun dispatchTap(rawX: Float, rawY: Float): Boolean {
 		val area = getArea(rawX, rawY) ?: return false
-		val location = IntArray(2)
-		rootView.getLocationOnScreen(location)
-		val horizontalFraction = ((rawX - location[0]) / rootView.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-		return listener.onGridTouch(area, horizontalFraction)
+		return listener.onGridTouch(area)
 	}
 
 	override fun onDoubleTapEvent(e: MotionEvent): Boolean {
@@ -218,7 +215,7 @@ class TapGridDispatcher(
 
 	interface OnGridTouchListener {
 
-		fun onGridTouch(area: TapGridArea, horizontalFraction: Float): Boolean
+		fun onGridTouch(area: TapGridArea): Boolean
 
 		fun onDoubleTap(rawX: Float, rawY: Float) = Unit
 

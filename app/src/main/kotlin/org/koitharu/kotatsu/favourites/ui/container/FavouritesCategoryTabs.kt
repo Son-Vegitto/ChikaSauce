@@ -8,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,6 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.ui.compose.RollingNumber
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.rememberHapticEffect
 import kotlin.math.abs
@@ -425,6 +428,18 @@ fun FavouritesCategoryTabStrip(
 						weightProgress >= 0.99f -> FontWeight.Bold
 						else -> FontWeight.Medium
 					}
+					val countColor = labelColor.copy(alpha = if (isSelected || isDropHovered) 0.9f else 0.7f)
+					// Same count pill as Explore's Manga / Novel switcher. Both colours opaque: fading from a solid
+					// one to a see-through tint passes through a half-transparent dark mix that blinks.
+					val countBg by animateColorAsState(
+						targetValue = if (isEmphasized) {
+							colors.secondaryContainer
+						} else {
+							colors.surfaceContainerHighest
+						},
+						animationSpec = motion.fastEffectsSpec(),
+						label = "tabCountBg",
+					)
 					val title = tab.title ?: stringResource(R.string.all_favourites)
 
 					fun openTabMenu() {
@@ -588,6 +603,17 @@ fun FavouritesCategoryTabStrip(
 								maxLines = 1,
 								softWrap = false,
 								overflow = TextOverflow.Ellipsis,
+							)
+						}
+						if (tab.count > 0) {
+							RollingNumber(
+								value = tab.count,
+								style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+								fontWeight = if (isEmphasized) FontWeight.SemiBold else FontWeight.Medium,
+								color = countColor,
+								modifier = Modifier
+									.background(countBg, CircleShape)
+									.padding(horizontal = 6.dp, vertical = 1.dp),
 							)
 						}
 					}
