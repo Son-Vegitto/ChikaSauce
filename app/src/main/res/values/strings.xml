@@ -1059,13 +1059,16 @@
     <string name="reader_manual_zoom">Manual pinch and double-tap zoom</string>
     <string name="reader_manual_zoom_summary">Allow pinch-to-zoom, double-tap zoom, and panning while zoomed.</string>
     <string name="speech_bubble_zoom">Tap-to-Zoom Speech Bubble</string>
-    <string name="bubble_zoom_level_1x" translatable="false">1x</string>
-    <string name="bubble_zoom_level_1_5x" translatable="false">1.5x</string>
     <string name="bubble_zoom_level_2x" translatable="false">2x</string>
-    <string name="bubble_zoom_level_2_5x" translatable="false">2.5x</string>
     <string name="bubble_zoom_level_3x" translatable="false">3x</string>
-    <string name="bubble_zoom_level_3_5x" translatable="false">3.5x</string>
-    <string name="bubble_zoom_level_full_width">Full width</string>
+    <string name="bubble_zoom_level_4x" translatable="false">4x</string>
+    <string name="bubble_zoom_level_5x" translatable="false">5x</string>
+    <string name="bubble_zoom_level_6x" translatable="false">6x</string>
+    <string name="bubble_zoom_level_7x" translatable="false">7x</string>
+    <string name="bubble_zoom_level_8x" translatable="false">8x</string>
+    <string name="bubble_zoom_level_9x" translatable="false">9x</string>
+    <string name="bubble_zoom_level_10x" translatable="false">10x</string>
+    <string name="bubble_zoom_level_full">Full</string>
     <string name="panel_stepping">Chika Panel-by-Panel Reading</string>
     <string name="panel_stepping_summary">Use Chika panel detection and animated zoom-pan. Mutually exclusive with bubble stepping. Tap right to advance and left to go back.</string>
     <string name="sequential_bubble_stepping">Sequential Speech-Bubble Stepping</string>

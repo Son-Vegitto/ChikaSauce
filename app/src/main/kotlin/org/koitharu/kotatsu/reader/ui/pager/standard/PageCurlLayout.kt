@@ -1,0 +1,362 @@
+package org.koitharu.kotatsu.reader.ui.pager.standard
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import androidx.core.view.children
+import androidx.viewpager2.widget.ViewPager2
+import org.koitharu.kotatsu.core.util.ext.recyclerView
+import org.koitharu.kotatsu.reader.ui.pager.pageCurlDragProgress
+import org.koitharu.kotatsu.reader.ui.pager.pageCurlTurnVelocity
+import org.koitharu.kotatsu.reader.ui.pager.shouldCompletePageCurl
+import kotlin.math.abs
+
+/**
+ * Hosts the reader pager and the curl overlay. Horizontal drags that start on an unzoomed page
+ * are intercepted only when the curl animation is enabled and no guided stepping is active, so all
+ * normal taps, two-finger gestures and pager gestures keep working unchanged.
+ */
+class PageCurlLayout @JvmOverloads constructor(
+	context: Context,
+	attrs: AttributeSet? = null,
+) : FrameLayout(context, attrs) {
+
+	private var pager: ViewPager2? = null
+	private var overlay: PageCurlOverlayView? = null
+	private var isRightToLeft: () -> Boolean = { false }
+	private var isCurlEnabled: () -> Boolean = { false }
+	private var isGuidedSteppingActive: () -> Boolean = { false }
+	private var isCurrentZoomed: () -> Boolean = { false }
+
+	private val slop = ViewConfiguration.get(context).scaledTouchSlop
+	private var tracking = false
+	private var dragging = false
+	private var downX = 0f
+	private var downY = 0f
+	private var activeForward = true
+	private var activeTarget = -1
+	private var activeRightToLeft = false
+	private var velocityTracker: VelocityTracker? = null
+	private var animator: ValueAnimator? = null
+	private var animatingForward = true
+	private var animatingTarget = -1
+	private var animatingRightToLeft = false
+	private var curlProgress = 0f
+
+	fun bind(
+		pager: ViewPager2,
+		overlay: PageCurlOverlayView,
+		isRightToLeft: () -> Boolean,
+		isCurlEnabled: () -> Boolean,
+		isGuidedSteppingActive: () -> Boolean,
+		isCurrentZoomed: () -> Boolean,
+	) {
+		this.pager = pager
+		this.overlay = overlay
+		this.isRightToLeft = isRightToLeft
+		this.isCurlEnabled = isCurlEnabled
+		this.isGuidedSteppingActive = isGuidedSteppingActive
+		this.isCurrentZoomed = isCurrentZoomed
+	}
+
+	fun cancelCurl() {
+		animator?.cancel()
+		animator = null
+		tracking = false
+		dragging = false
+		curlProgress = 0f
+		recycleVelocity()
+		overlay?.clear()
+	}
+
+	fun startTurnTo(targetIndex: Int): Boolean {
+		if (animator != null || dragging || overlay?.isActive() == true) return false
+		if (!canCurl()) return false
+		val pager = pager ?: return false
+		val current = pager.currentItem
+		if (targetIndex == current || abs(targetIndex - current) != 1) return false
+		val count = pager.adapter?.itemCount ?: return false
+		if (targetIndex !in 0 until count) return false
+		val rtl = isRightToLeft()
+		val forward = if (rtl) targetIndex < current else targetIndex > current
+		if (!beginSnapshots(current, targetIndex, forward, rtl, 0f)) return false
+		animatingForward = forward
+		animatingTarget = targetIndex
+		animatingRightToLeft = rtl
+		curlProgress = 0f
+		animateProgress(1f, 260) {
+			finishTurn(targetIndex)
+		}
+		return true
+	}
+
+	private fun canCurl(): Boolean {
+		val pager = pager ?: return false
+		val overlay = overlay ?: return false
+		if (pager.orientation != ViewPager2.ORIENTATION_HORIZONTAL) return false
+		if (!isCurlEnabled()) return false
+		if (isGuidedSteppingActive()) return false
+		if (isCurrentZoomed()) return false
+		if (pager.adapter?.itemCount ?: 0 < 2) return false
+		if (!overlay.isAttachedToWindow) return false
+		return true
+	}
+
+	override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+		val pager = pager ?: return false
+		if (animator != null || dragging || overlay?.isActive() == true) {
+			// A turn in flight owns the gesture until it settles.
+			if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+				cancelCurl()
+				return false
+			}
+			if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+				if (animator == null) {
+					dragging = false
+					overlay?.clear()
+				}
+			}
+			return true
+		}
+		when (ev.actionMasked) {
+			MotionEvent.ACTION_DOWN -> {
+				tracking = canCurl()
+				dragging = false
+				downX = ev.x
+				downY = ev.y
+				recycleVelocity()
+				if (tracking) {
+					velocityTracker = VelocityTracker.obtain().also { it.addMovement(ev) }
+				}
+			}
+
+			MotionEvent.ACTION_MOVE -> {
+				if (!tracking) return false
+				velocityTracker?.addMovement(ev)
+				val dx = ev.x - downX
+				val dy = ev.y - downY
+				if (abs(dx) > slop && abs(dx) > abs(dy) * 1.15f) {
+					if (!canCurl()) {
+						tracking = false
+						recycleVelocity()
+						return false
+					}
+					val rtl = isRightToLeft()
+					val forward = if (rtl) dx > 0f else dx < 0f
+					val target = targetIndex(pager.currentItem, forward, rtl)
+					val count = pager.adapter?.itemCount ?: 0
+					if (target !in 0 until count) {
+						// At the first/last page let ViewPager2 handle the overscroll.
+						tracking = false
+						recycleVelocity()
+						return false
+					}
+					activeForward = forward
+					activeTarget = target
+					activeRightToLeft = rtl
+					val progress = pageCurlDragProgress(dx, width.toFloat(), rtl, forward)
+					if (!beginSnapshots(pager.currentItem, target, forward, rtl, progress)) {
+						tracking = false
+						recycleVelocity()
+						return false
+					}
+					dragging = true
+					return true
+				}
+			}
+
+			MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+				tracking = false
+				dragging = false
+				recycleVelocity()
+			}
+		}
+		return false
+	}
+
+	override fun onTouchEvent(ev: MotionEvent): Boolean {
+		if (animator != null) return true
+		if (!dragging) return false
+		velocityTracker?.addMovement(ev)
+		when (ev.actionMasked) {
+			MotionEvent.ACTION_MOVE -> {
+				val dx = ev.x - downX
+				val progress = pageCurlDragProgress(
+					dx,
+					width.toFloat(),
+					activeRightToLeft,
+					activeForward,
+				)
+				curlProgress = progress
+				overlay?.updateProgress(activeForward, progress)
+				return true
+			}
+
+			MotionEvent.ACTION_UP -> {
+				val dx = ev.x - downX
+				val progress = pageCurlDragProgress(
+					dx,
+					width.toFloat(),
+					activeRightToLeft,
+					activeForward,
+				)
+				val tracker = velocityTracker
+				var velocityX = 0f
+				if (tracker != null) {
+					tracker.computeCurrentVelocity(1000)
+					velocityX = tracker.xVelocity
+				}
+				val turnVelocity = pageCurlTurnVelocity(velocityX, activeRightToLeft, activeForward)
+				val complete = shouldCompletePageCurl(progress, turnVelocity)
+				dragging = false
+				recycleVelocity()
+				animatingForward = activeForward
+				animatingTarget = activeTarget
+				animatingRightToLeft = activeRightToLeft
+				animateProgress(if (complete) 1f else 0f, if (complete) 260 else 180) {
+					if (complete) {
+						finishTurn(activeTarget)
+					} else {
+						overlay?.clear()
+					}
+				}
+				return true
+			}
+
+			MotionEvent.ACTION_CANCEL -> {
+				dragging = false
+				recycleVelocity()
+				animateProgress(0f, 180) {
+					overlay?.clear()
+				}
+				return true
+			}
+		}
+		return true
+	}
+
+	private fun targetIndex(current: Int, forward: Boolean, rtl: Boolean): Int = when {
+		forward && rtl -> current - 1
+		forward -> current + 1
+		rtl -> current + 1
+		else -> current - 1
+	}
+
+	private fun beginSnapshots(
+		current: Int,
+		target: Int,
+		forward: Boolean,
+		rtl: Boolean,
+		progress: Float,
+	): Boolean {
+		val pager = pager ?: return false
+		val overlay = overlay ?: return false
+		val currentView = pageView(pager, current) ?: return false
+		val targetView = pageView(pager, target) ?: return false
+		val currentBitmap = capture(currentView, width, height) ?: return false
+		val targetBitmap = capture(targetView, width, height)
+		if (targetBitmap == null) {
+			currentBitmap.recycle()
+			return false
+		}
+		val top = if (forward) currentBitmap else targetBitmap
+		val under = if (forward) targetBitmap else currentBitmap
+		// Both snapshots are captured at the overlay size so no live page view is touched.
+		val peelingFromRight = !rtl
+		overlay.begin(
+			top = top,
+			under = under,
+			isPeelingFromRight = peelingFromRight,
+			initialProgress = progress,
+		)
+		curlProgress = progress
+		overlay.updateProgress(forward, progress)
+		return true
+	}
+
+	private fun pageView(pager: ViewPager2, position: Int): View? {
+		val recycler = pager.recyclerView ?: return null
+		recycler.findViewHolderForAdapterPosition(position)?.let { return it.itemView }
+		// A just-attached neighbour can still be found among the visible children.
+		for (child in recycler.children) {
+			val pos = recycler.getChildAdapterPosition(child)
+			if (pos == position) return child
+		}
+		return null
+	}
+
+	private fun capture(view: View, targetWidth: Int, targetHeight: Int): Bitmap? {
+		val viewWidth = view.width
+		val viewHeight = view.height
+		if (viewWidth <= 0 || viewHeight <= 0) return null
+		val w = targetWidth.takeIf { it > 0 } ?: viewWidth
+		val h = targetHeight.takeIf { it > 0 } ?: viewHeight
+		return runCatching {
+			val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+			val canvas = Canvas(bitmap)
+			canvas.scale(w / viewWidth.toFloat(), h / viewHeight.toFloat())
+			view.draw(canvas)
+			bitmap
+		}.getOrNull()
+	}
+
+	private fun animateProgress(target: Float, duration: Long, onEnd: () -> Unit) {
+		animator?.cancel()
+		val animator = ValueAnimator.ofFloat(curlProgress, target).apply {
+			this.duration = duration
+			interpolator = DecelerateInterpolator()
+			addUpdateListener { valueAnimator ->
+				val value = valueAnimator.animatedValue as Float
+				curlProgress = value
+				overlay?.updateProgress(animatingForward, value)
+			}
+			addListener(object : AnimatorListenerAdapter() {
+				private var cancelled = false
+
+				override fun onAnimationCancel(animation: Animator) {
+					cancelled = true
+				}
+
+				override fun onAnimationEnd(animation: Animator) {
+					if (this@PageCurlLayout.animator === animation) this@PageCurlLayout.animator = null
+					if (cancelled) return
+					onEnd()
+				}
+			})
+		}
+		this.animator = animator
+		animator.start()
+	}
+
+	private fun finishTurn(target: Int) {
+		val pager = pager ?: return
+		val count = pager.adapter?.itemCount ?: 0
+		if (target in 0 until count) {
+			pager.setCurrentItem(target, false)
+		}
+		overlay?.clear()
+		curlProgress = 0f
+		dragging = false
+		tracking = false
+	}
+
+	private fun recycleVelocity() {
+		velocityTracker?.recycle()
+		velocityTracker = null
+	}
+
+	override fun onDetachedFromWindow() {
+		cancelCurl()
+		super.onDetachedFromWindow()
+	}
+}

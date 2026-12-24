@@ -55,6 +55,9 @@ open class PageHolder(
 
 	override val ssiv = binding.ssiv
 
+	/** Whether the live page is zoomed past the fit-to-screen viewport. */
+	fun isPageZoomed(): Boolean = ssiv.isZoomed()
+
 	/** Which half of a split wide page is read first. */
 	protected open val isFirstHalfRight = false
 

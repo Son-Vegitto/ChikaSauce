@@ -32,13 +32,13 @@ import org.koitharu.kotatsu.core.util.ext.recyclerView
 import org.koitharu.kotatsu.core.util.ext.resetTransformations
 import org.koitharu.kotatsu.databinding.FragmentReaderPagerBinding
 import org.koitharu.kotatsu.reader.domain.PageLoader
+import org.koitharu.kotatsu.reader.ui.ReaderActivity
 import org.koitharu.kotatsu.reader.ui.ReaderState
 import org.koitharu.kotatsu.reader.ui.pager.standard.NoAnimPageTransformer
 import org.koitharu.kotatsu.reader.ui.pager.standard.PageAnimTransformer
 import org.koitharu.kotatsu.reader.ui.pager.standard.PageHolder
 import org.koitharu.kotatsu.reader.ui.pager.standard.PagerEventSupplier
 import org.koitharu.kotatsu.reader.ui.pager.standard.PagesAdapter
-import org.koitharu.kotatsu.reader.ui.pager.standard.SimulationPageTransformer
 import javax.inject.Inject
 import kotlin.math.absoluteValue
 import kotlin.math.sign
@@ -68,6 +68,7 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 		with(binding.pager) {
 			onInitPager(this)
 			doOnPageChanged {
+				binding.curlLayout.cancelCurl()
 				if (!isRestoringPosition) notifyPageChanged(it)
 				zoomLeftPagesToHalf(it)
 				// A swipe picks its target before it settles; splitting then would put the other half in
@@ -92,6 +93,22 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 			}
 			adapter = readerAdapter
 		}
+		binding.curlLayout.bind(
+			pager = binding.pager,
+			overlay = binding.pageCurlOverlay,
+			isRightToLeft = ::isRtlPageOrder,
+			isCurlEnabled = {
+				binding.pager.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
+					viewModel.pageAnimation.value == ReaderAnimation.REALISTIC &&
+					context?.isAnimationsEnabled == true
+			},
+			isGuidedSteppingActive = {
+				(activity as? ReaderActivity)?.isGuidedSteppingActive() == true
+			},
+			isCurrentZoomed = {
+				(binding.pager.findCurrentViewHolder() as? PageHolder)?.isPageZoomed() == true
+			},
+		)
 		readerAdapter?.onPageShown = ::updateSpread
 
 		viewModel.pageAnimation.observe(viewLifecycleOwner) { updatePageTransformer() }
@@ -104,6 +121,7 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	override fun onDestroyView() {
 		viewModel.pageSpread.value = null
 		pagerLifecycleDispatcher = null
+		viewBinding?.curlLayout?.cancelCurl()
 		requireViewBinding().pager.adapter = null
 		super.onDestroyView()
 	}
@@ -117,9 +135,9 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	}
 
 	override fun isAnimationEnabled(): Boolean {
-		val isSimulationEnabled = viewBinding?.pager?.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
+		val isCurlEnabled = viewBinding?.pager?.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
 			viewModel.pageAnimation.value == ReaderAnimation.REALISTIC
-		return (isSimulationEnabled && context?.isAnimationsEnabled == true) || super.isAnimationEnabled()
+		return (isCurlEnabled && context?.isAnimationsEnabled == true) || super.isAnimationEnabled()
 	}
 
 	override fun toggleWholeSpread() {
@@ -214,24 +232,28 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	)
 
 	override fun switchPageBy(delta: Int) {
-		with(requireViewBinding().pager) {
-			val target = currentItem + delta
-			val lastIndex = (adapter?.itemCount ?: 0) - 1
+		with(requireViewBinding()) {
+			val target = pager.currentItem + delta
+			val lastIndex = (pager.adapter?.itemCount ?: 0) - 1
 			if (lastIndex >= 0 && target !in 0..lastIndex) {
 				// Trying to page past the very first / last loaded page — give a "blocked" cue
 				// instead of silently doing nothing.
-				hapticFeedback(HapticEffect.REJECT)
+				root.hapticFeedback(HapticEffect.REJECT)
 			}
-			setCurrentItem(target, isAnimationEnabled())
+			if (lastIndex >= 0 && target in 0..lastIndex && curlLayout.startTurnTo(target)) {
+				return
+			}
+			pager.setCurrentItem(target, isAnimationEnabled())
 		}
 	}
 
 	override fun switchPageTo(position: Int, smooth: Boolean) {
 		val target = requireAdapter().toAdapterPosition(position)
-		with(requireViewBinding().pager) {
-			setCurrentItem(
+		with(requireViewBinding()) {
+			curlLayout.cancelCurl()
+			pager.setCurrentItem(
 				target,
-				smooth && isAnimationEnabled() && (currentItem - target).absoluteValue < SMOOTH_SCROLL_LIMIT,
+				smooth && isAnimationEnabled() && (pager.currentItem - target).absoluteValue < SMOOTH_SCROLL_LIMIT,
 			)
 		}
 	}
@@ -256,19 +278,20 @@ abstract class BasePagerReaderFragment : BaseReaderFragment<FragmentReaderPagerB
 	protected open fun onCreateAdvancedTransformer(): PageTransformer = PageAnimTransformer()
 
 	private fun updatePageTransformer() {
-		val pager = viewBinding?.pager ?: return
+		val binding = viewBinding ?: return
+		val pager = binding.pager
+		val isRealistic = pager.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
+			viewModel.pageAnimation.value == ReaderAnimation.REALISTIC
 		val transformer = when {
-			pager.orientation == ViewPager2.ORIENTATION_HORIZONTAL &&
-				viewModel.pageAnimation.value == ReaderAnimation.REALISTIC ->
-				SimulationPageTransformer(isRtlPageOrder())
+			isRealistic -> null
 			viewModel.pageAnimation.value == ReaderAnimation.NONE -> NoAnimPageTransformer(pager.orientation)
 			viewModel.pageAnimation.value == ReaderAnimation.DEFAULT -> null
 			else -> onCreateAdvancedTransformer()
 		}
-		pager.setPageTransformer(transformer)
-		if (transformer !is SimulationPageTransformer) {
-			pager.recyclerView?.children?.forEach { SimulationPageTransformer.clearCurlShadow(it) }
+		if (!isRealistic) {
+			binding.curlLayout.cancelCurl()
 		}
+		pager.setPageTransformer(transformer)
 		if (transformer == null) {
 			pager.recyclerView?.children?.forEach { view ->
 				view.resetTransformations()

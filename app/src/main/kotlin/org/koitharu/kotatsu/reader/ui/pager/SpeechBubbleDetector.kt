@@ -1,7 +1,6 @@
 package org.koitharu.kotatsu.reader.ui.pager
 
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 internal class DetectedBubble(
 	val bounds: BubbleBounds, val points: IntArray, val paperColor: Int, val single: DetectedBubble?,
@@ -10,32 +9,63 @@ internal class DetectedBubble(
 	val joined get() = single != null
 }
 
-internal const val BUBBLE_ZOOM_LEVEL_FULL_WIDTH = 6
+internal const val BUBBLE_ZOOM_LEVEL_FULL = 9
+internal const val BUBBLE_ZOOM_LEVEL_FULL_WIDTH = BUBBLE_ZOOM_LEVEL_FULL
 
-/** Small balloons grow more. Punctuation and fragmented glyphs shouldn't dictate the zoom. */
-internal fun bubbleZoomFactor(
-	width: Float, height: Float, roomWidth: Float, roomHeight: Float, joined: Boolean = false,
+/** Fixed magnification caps for the slider, in order. The last slider entry is the bounded Full fit. */
+internal val BUBBLE_ZOOM_LEVEL_SCALES = floatArrayOf(2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f)
+internal val BUBBLE_ZOOM_LEVEL_COUNT = BUBBLE_ZOOM_LEVEL_FULL + 1
+
+private const val BUBBLE_FULL_PADDING = 0.96f
+private const val BUBBLE_JOINED_PADDING = 0.94f
+
+/** Largest scale that fits [width]×[height] inside the usable room, leaving safe padding. */
+internal fun bubbleFullZoom(
+	width: Float,
+	height: Float,
+	roomWidth: Float,
+	roomHeight: Float,
+	joined: Boolean = false,
 ): Float {
-	val fit = minOf(
-		roomWidth * 0.72f / width,
-		roomHeight * 0.72f / height,
-		minOf(roomWidth, roomHeight) * (if (joined) 1.15f else 0.95f) / maxOf(width, height),
-	)
-	return if (fit <= 1.4f) fit else sqrt(fit).coerceIn(1.4f, 4f)
+	if (width <= 0f || height <= 0f || roomWidth <= 0f || roomHeight <= 0f) return 0f
+	val padding = if (joined) BUBBLE_JOINED_PADDING else BUBBLE_FULL_PADDING
+	return minOf(roomWidth * padding / width, roomHeight * padding / height)
 }
 
+/** Natural close-up size: the bubble is fitted to the whole usable room without an artificial cap. */
+internal fun bubbleZoomFactor(
+	width: Float, height: Float, roomWidth: Float, roomHeight: Float, joined: Boolean = false,
+): Float = bubbleFullZoom(width, height, roomWidth, roomHeight, joined)
+
 // Scale only the final cutout so the zoom setting never changes which bubbles join.
-internal fun adjustBubbleZoom(zoom: Float, level: Int, bubbleWidth: Float, roomWidth: Float): Float =
-	when (level.coerceIn(0, BUBBLE_ZOOM_LEVEL_FULL_WIDTH)) {
-		0 -> minOf(zoom, 1f)
-		1 -> minOf(zoom, 1.5f)
-		2 -> minOf(zoom, 2f)
-		3 -> minOf(zoom, 2.5f)
-		4 -> minOf(zoom, 3f)
-		5 -> minOf(zoom, 3.5f)
-		BUBBLE_ZOOM_LEVEL_FULL_WIDTH -> roomWidth / bubbleWidth
-		else -> error("Invalid bubble zoom level: $level")
+internal fun adjustBubbleZoom(
+	zoom: Float,
+	level: Int,
+	bubbleWidth: Float,
+	bubbleHeight: Float,
+	roomWidth: Float,
+	roomHeight: Float,
+	joined: Boolean = false,
+): Float {
+	val safeLevel = level.coerceIn(0, BUBBLE_ZOOM_LEVEL_FULL)
+	val full = bubbleFullZoom(bubbleWidth, bubbleHeight, roomWidth, roomHeight, joined)
+	if (safeLevel == BUBBLE_ZOOM_LEVEL_FULL) return full
+	val cap = BUBBLE_ZOOM_LEVEL_SCALES[safeLevel]
+	return minOf(zoom, cap, full).coerceAtLeast(0f)
+}
+
+/** Width-only compatibility overload; prefer the overload that also bounds the bubble height. */
+internal fun adjustBubbleZoom(zoom: Float, level: Int, bubbleWidth: Float, roomWidth: Float): Float {
+	val safeLevel = level.coerceIn(0, BUBBLE_ZOOM_LEVEL_FULL)
+	val full = if (bubbleWidth > 0f && roomWidth > 0f) {
+		roomWidth * BUBBLE_FULL_PADDING / bubbleWidth
+	} else {
+		0f
 	}
+	if (safeLevel == BUBBLE_ZOOM_LEVEL_FULL) return full
+	val cap = BUBBLE_ZOOM_LEVEL_SCALES[safeLevel]
+	return minOf(zoom, cap, full).coerceAtLeast(0f)
+}
 
 internal data class BubbleBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 	val width get() = right - left

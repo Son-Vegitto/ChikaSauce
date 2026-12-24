@@ -1,9 +1,16 @@
 package org.koitharu.kotatsu.reader.detection
 
-private const val FULL_PAGE_PANEL_AREA = 0.90f
+private const val FULL_PAGE_PANEL_DIMENSION = 0.90f
 
-internal fun hasSingleFullPagePanel(panels: List<Panel>): Boolean =
-	panels.singleOrNull()?.area?.let { it >= FULL_PAGE_PANEL_AREA } == true
+/**
+ * A single box only counts as a whole-page detection when it covers nearly the full page on both
+ * axes. Area alone misclassifies a wide strip on a portrait page or a tall strip on a landscape
+ * page as a whole-page result and hides every other panel.
+ */
+internal fun hasSingleFullPagePanel(panels: List<Panel>): Boolean {
+	val panel = panels.singleOrNull() ?: return false
+	return panel.width >= FULL_PAGE_PANEL_DIMENSION && panel.height >= FULL_PAGE_PANEL_DIMENSION
+}
 
 internal fun needsPanelQuadrantFallback(panels: List<Panel>, hasSpeechBubbles: Boolean): Boolean =
 	panels.isEmpty() ||

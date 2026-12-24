@@ -2,9 +2,10 @@ package org.koitharu.kotatsu.reader.detection
 
 /**
  * The full shared post-detection pipeline in one call: raw detected boxes go in, final zoom
- * regions in reading order come out. Empty input stays empty so a reader can fall back to page
- * navigation when detection fails. Platform readers should call this rather than composing
- * [PanelOrdering] and [PanelPlanner] themselves so both stay in sync.
+ * regions in reading order come out. Failed or empty detections fall back to the four quadrants
+ * in reading order, so panel reading never silently loses the page or collapses to one stop.
+ * Platform readers should call this rather than composing [PanelOrdering] and [PanelPlanner]
+ * themselves so both stay in sync.
  */
 object PanelPipeline {
     /**
@@ -24,6 +25,9 @@ object PanelPipeline {
         pageH: Int,
         rightToLeft: Boolean,
     ): List<Panel> {
+        if (panels.isEmpty() || hasSingleFullPagePanel(panels)) {
+            return panelQuadrants(rightToLeft)
+        }
         // Add any large, roughly-rectangular region the model left uncovered as a panel, so missed
         // panels get numbered too — then order and plan as usual.
         // Manga (read right-to-left) is paced panel-by-panel, so it uses a profile that merges far
@@ -33,9 +37,63 @@ object PanelPipeline {
         val ordered = PanelOrdering.order(filled, rightToLeft)
         val planned = PanelPlanner.plan(ordered, bubbles, pageW, pageH, rightToLeft, config)
         if (planned.size >= 2) return pad(planned)
-        // The model found nothing usable (or it collapsed to a single region): rather than show the
-        // page as one panel, treat the whole page as a panel and let the ratio splitter break it up.
-        return pad(PanelPlanner.plan(listOf(Panel.FULL_PAGE), bubbles, pageW, pageH, rightToLeft, config))
+        // The model found nothing usable (or it collapsed to a single region): use four quadrants
+        // in reading order rather than collapsing panel reading to a single whole-page stop.
+        return panelQuadrants(rightToLeft)
+    }
+
+    /**
+     * Whether a raw detection still needs a speech-bubble presence check before the reader trusts
+     * it. Empty and whole-page detections already fall back to quadrants on their own.
+     */
+    fun needsSpeechBubbleCheck(panels: List<Panel>?): Boolean =
+        !panels.isNullOrEmpty() && !hasSingleFullPagePanel(panels)
+
+    /**
+     * Final panel list used by the reader for one page: failed/missing inference, a single
+     * whole-page box, or a page without speech bubbles all fall back to the four quadrants in
+     * reading order (LTR: TL, TR, BL, BR; RTL: TR, TL, BL, BR).
+     */
+    fun resolveReaderPanels(
+        panels: List<Panel>?,
+        hasSpeechBubbles: Boolean,
+        rightToLeft: Boolean,
+    ): List<Panel> = if (
+        panels.isNullOrEmpty() || hasSingleFullPagePanel(panels) || !hasSpeechBubbles
+    ) {
+        panelQuadrants(rightToLeft)
+    } else {
+        panels
+    }
+
+    /**
+     * The same shared planning path, with each final region paired with its fit scale for the real
+     * measured viewport. The viewport dimensions only affect the fit scale, never which panels are
+     * kept or merged, so near-square portrait/landscape windows behave deterministically.
+     */
+    fun planForViewport(
+        panels: List<Panel>,
+        bubbles: List<Panel>,
+        pageW: Int,
+        pageH: Int,
+        viewWidth: Float,
+        viewHeight: Float,
+        rightToLeft: Boolean,
+        minScale: Float = 0f,
+        fill: Float = 0.98f,
+    ): List<PanelPlanner.PlannedPanel> = zoomRegions(panels, bubbles, pageW, pageH, rightToLeft).map { panel ->
+        PanelPlanner.PlannedPanel(
+            panel = panel,
+            targetScale = PanelPlanner.viewportTargetScale(
+                panel = panel,
+                pageW = pageW,
+                pageH = pageH,
+                viewWidth = viewWidth,
+                viewHeight = viewHeight,
+                minScale = minScale,
+                fill = fill,
+            ),
+        )
     }
 
     /** Grows each panel by [PANEL_MARGIN] of its own size per side, clamped to the page. */

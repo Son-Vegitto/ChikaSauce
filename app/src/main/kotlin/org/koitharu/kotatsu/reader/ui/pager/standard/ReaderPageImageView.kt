@@ -3,6 +3,7 @@ package org.koitharu.kotatsu.reader.ui.pager.standard
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.PointF
+import android.os.Handler
 import android.util.AttributeSet
 import android.view.MotionEvent
 import com.davemorrissey.labs.subscaleview.DefaultOnStateChangedListener
@@ -28,10 +29,28 @@ class ReaderPageImageView @JvmOverloads constructor(
 	private var cameraRequestVersion = 0L
 	private var handlingPanelExit = false
 	private val animField = field("anim")
+	private val pendingScaleField = field("pendingScale")
+	private val pendingCenterField = field("sPendingCenter")
+	private val touchEventDelegateField = field("touchEventDelegate")
 	private val isPanningField = field("isPanning")
 	private val isZoomingField = field("isZooming")
 	private val isQuickScalingField = field("isQuickScaling")
 	private val quickScaleMovedField = field("quickScaleMoved")
+	private val scaleStartField = field("scaleStart")
+	private val vTranslateStartField = field("vTranslateStart")
+	private val vTranslateBeforeField = field("vTranslateBefore")
+	private val vCenterStartField = field("vCenterStart")
+	private val vDistStartField = field("vDistStart")
+	private val quickScaleVStartField = field("quickScaleVStart")
+	private val quickScaleSCenterField = field("quickScaleSCenter")
+	private val quickScaleVLastPointField = field("quickScaleVLastPoint")
+	private val quickScaleLastDistanceField = field("quickScaleLastDistance")
+	private val touchHandlerField = try {
+		Class.forName("com.davemorrissey.labs.subscaleview.internal.TouchEventDelegate")
+			.getDeclaredField("handler").apply { isAccessible = true }
+	} catch (_: Exception) {
+		null
+	}
 	private val minScaleField = try {
 		SubsamplingScaleImageView::class.java.getDeclaredField("_minScale").apply { isAccessible = true }
 	} catch (_: Exception) {
@@ -109,6 +128,38 @@ class ReaderPageImageView @JvmOverloads constructor(
 	fun currentCameraCenter(): PointF? {
 		return if (hasPendingCamera) cameraCenter?.let(::PointF) else getCenter()?.let(::PointF)
 	}
+
+	fun defaultCameraScale(): Float = defaultScale
+
+	fun defaultCameraCenter(): PointF? = defaultCenter?.let(::PointF)
+
+	fun isZoomedForDoubleTap(): Boolean = guidedPanelActive || isZoomed()
+
+	/**
+	 * Cancels an active pan, drag, fling, quick-scale or SSIV animation and freezes the camera that
+	 * is currently on screen. The shared panel/zoom animator can then interpolate from it without
+	 * an old queued SSIV camera update fighting the animation.
+	 */
+	fun settleAndLockViewportForGuidedZoomOut() {
+		settleInteraction()
+		if (isReady) {
+			val liveScale = scale.takeIf { it > 0f } ?: cameraScale
+			val liveCenter = getCenter()?.let(::PointF) ?: cameraCenter
+			if (liveScale > 0f && liveCenter != null) {
+				pendingScaleField?.set(this, null)
+				pendingCenterField?.set(this, null)
+				hasPendingCamera = false
+				cameraScale = liveScale
+				cameraCenter = PointF(liveCenter)
+				lastObservedScale = liveScale
+			}
+		}
+		guidedTransitionRunning = true
+		pendingDoubleTapZoomOut = false
+		releaseTouchInterception()
+	}
+
+	fun isAtDefaultViewportScale(): Boolean = isAtDefaultScale()
 
 	/** Feeds the reader's double-tap handler so only a zoom-out arms the exit. */
 	fun onReaderDoubleTap() {
@@ -345,6 +396,26 @@ class ReaderPageImageView @JvmOverloads constructor(
 		isZoomingField?.setBoolean(this, false)
 		isQuickScalingField?.setBoolean(this, false)
 		quickScaleMovedField?.setBoolean(this, false)
+		vDistStartField?.setFloat(this, 0f)
+		scaleStartField?.setFloat(this, 0f)
+		vTranslateStartField?.set(this, null)
+		vTranslateBeforeField?.set(this, null)
+		vCenterStartField?.set(this, null)
+		quickScaleVStartField?.set(this, null)
+		quickScaleSCenterField?.set(this, null)
+		quickScaleVLastPointField?.set(this, null)
+		quickScaleLastDistanceField?.setFloat(this, 0f)
+		val delegate = touchEventDelegateField?.get(this)
+		if (delegate != null) {
+			runCatching {
+				touchHandlerField?.get(delegate)?.let { handler ->
+					(handler as? Handler)?.removeCallbacksAndMessages(null)
+				}
+			}
+			runCatching {
+				delegate.javaClass.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(delegate)
+			}
+		}
 		releaseTouchInterception()
 	}
 
@@ -354,7 +425,7 @@ class ReaderPageImageView @JvmOverloads constructor(
 		parent?.requestDisallowInterceptTouchEvent(false)
 	}
 
-	private fun isZoomed(): Boolean {
+	fun isZoomed(): Boolean {
 		val baseline = if (defaultScale > 0f) defaultScale else minScale
 		return baseline > 0f && scale > baseline + SCALE_EPSILON
 	}

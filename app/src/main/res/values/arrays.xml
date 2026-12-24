@@ -6,13 +6,16 @@
 		<item>@string/dark</item>
 	</string-array>
 	<string-array name="speech_bubble_zoom_levels" translatable="false">
-		<item>@string/bubble_zoom_level_1x</item>
-		<item>@string/bubble_zoom_level_1_5x</item>
 		<item>@string/bubble_zoom_level_2x</item>
-		<item>@string/bubble_zoom_level_2_5x</item>
 		<item>@string/bubble_zoom_level_3x</item>
-		<item>@string/bubble_zoom_level_3_5x</item>
-		<item>@string/bubble_zoom_level_full_width</item>
+		<item>@string/bubble_zoom_level_4x</item>
+		<item>@string/bubble_zoom_level_5x</item>
+		<item>@string/bubble_zoom_level_6x</item>
+		<item>@string/bubble_zoom_level_7x</item>
+		<item>@string/bubble_zoom_level_8x</item>
+		<item>@string/bubble_zoom_level_9x</item>
+		<item>@string/bubble_zoom_level_10x</item>
+		<item>@string/bubble_zoom_level_full</item>
 	</string-array>
 	<string-array name="zoom_modes" translatable="false">
 		<item>@string/zoom_mode_fit_center</item>

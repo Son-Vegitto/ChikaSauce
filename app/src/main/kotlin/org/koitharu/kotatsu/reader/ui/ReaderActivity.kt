@@ -432,8 +432,6 @@ class ReaderActivity :
 
     override fun onPause() {
         touchHelper.cancelHold()
-        panelGuide?.overview()
-        bubbleGuide?.overview()
         dismissBubble(animate = false)
         super.onPause()
         viewModel.onPause()
@@ -601,6 +599,8 @@ class ReaderActivity :
         val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
         return mode != null && mode != ReaderMode.WEBTOON && !readerManager.isEpub && !isPdf
     }
+
+    internal fun isGuidedSteppingActive(): Boolean = panelGuide != null || bubbleGuide != null
 
     private fun isBubbleSteppingAvailable(): Boolean {
         val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true

@@ -217,27 +217,87 @@ class SpeechBubbleDetectorTest {
 	}
 
 	@Test
-	fun `small replies enlarge more than tall dialogue without taking over the screen`() {
-		val reply = bubbleZoomFactor(120f, 241f, 1200f, 2600f)
-		val dialogue = bubbleZoomFactor(239f, 384f, 1200f, 2600f)
-		assertTrue(reply in 2f..2.5f)
-		assertTrue(dialogue in 1.5f..2f)
-		assertEquals(dialogue, bubbleZoomFactor(384f, 239f, 2600f, 1200f), 0.001f)
-		assertTrue(bubbleZoomFactor(220f, 250f, 360f, 760f) * 220 <= 260)
-		assertTrue(bubbleZoomFactor(10f, 10f, 360f, 760f) <= 4f)
-		assertTrue(bubbleZoomFactor(720f, 1060f, 1200f, 2600f, joined = true) in 1.1f..1.21f)
+	fun `ten bubble zoom levels are ordered and end with a bounded full fit`() {
+		assertEquals(10, BUBBLE_ZOOM_LEVEL_COUNT)
+		assertEquals(9, BUBBLE_ZOOM_LEVEL_FULL)
+		assertEquals(9, BUBBLE_ZOOM_LEVEL_FULL_WIDTH)
+		assertEquals(listOf(2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f), BUBBLE_ZOOM_LEVEL_SCALES.toList())
+		assertTrue(BUBBLE_ZOOM_LEVEL_SCALES.toList().zipWithNext().all { (a, b) -> b > a })
 	}
 
 	@Test
-	fun `bubble zoom levels cap magnification and full width fills the reader`() {
-		val caps = listOf(1f, 1.5f, 2f, 2.5f, 3f, 3.5f)
-		for ((width, height) in listOf(10f to 10f, 120f to 241f, 720f to 1060f)) {
-			val base = bubbleZoomFactor(width, height, 1200f, 2600f, joined = true)
-			caps.forEachIndexed { index, cap ->
-				assertEquals(minOf(base, cap), adjustBubbleZoom(base, index, width, 1200f), 0.001f)
-			}
-			assertEquals(1200f, width * adjustBubbleZoom(base, 6, width, 1200f), 0.001f)
+	fun `small bubbles have ten distinct monotonically increasing zoom levels`() {
+		val width = 10f
+		val height = 10f
+		val roomWidth = 1200f
+		val roomHeight = 2600f
+		val base = bubbleZoomFactor(width, height, roomWidth, roomHeight)
+		assertEquals(115.2f, base, 0.001f)
+		val rendered = (0..BUBBLE_ZOOM_LEVEL_FULL).map { level ->
+			adjustBubbleZoom(base, level, width, height, roomWidth, roomHeight)
 		}
+		assertEquals(listOf(2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, base), rendered)
+		assertTrue(rendered.zipWithNext().all { (a, b) -> b > a })
+	}
+
+	@Test
+	fun `fixed zoom levels never exceed the full bubble fit and remain monotonic`() {
+		val cases = listOf(
+			floatArrayOf(120f, 241f, 1200f, 2600f),
+			floatArrayOf(239f, 384f, 1200f, 2600f),
+			floatArrayOf(720f, 1060f, 1200f, 2600f),
+			floatArrayOf(3000f, 100f, 1000f, 2000f),
+			floatArrayOf(100f, 5000f, 1000f, 2000f),
+		)
+		for (case in cases) {
+			val (width, height, roomWidth, roomHeight) = case.toList()
+			val base = bubbleZoomFactor(width, height, roomWidth, roomHeight)
+			val full = adjustBubbleZoom(base, BUBBLE_ZOOM_LEVEL_FULL, width, height, roomWidth, roomHeight)
+			assertEquals(base, full, 0.001f)
+			val levels = (0..BUBBLE_ZOOM_LEVEL_FULL).map { level ->
+				val scale = adjustBubbleZoom(base, level, width, height, roomWidth, roomHeight)
+				assertTrue(scale <= full + 0.001f)
+				assertTrue(width * scale <= roomWidth * 0.96f + 0.001f)
+				assertTrue(height * scale <= roomHeight * 0.96f + 0.001f)
+				scale
+			}
+			assertTrue(levels.zipWithNext().all { (a, b) -> b >= a - 0.001f })
+		}
+	}
+
+	@Test
+	fun `full zoom bounds both wide and tall bubbles to the usable viewport`() {
+		val roomWidth = 1000f
+		val roomHeight = 2000f
+		val wideWidth = 3000f
+		val wideHeight = 100f
+		val wideBase = bubbleZoomFactor(wideWidth, wideHeight, roomWidth, roomHeight)
+		val wideFull = adjustBubbleZoom(
+			wideBase, BUBBLE_ZOOM_LEVEL_FULL, wideWidth, wideHeight, roomWidth, roomHeight,
+		)
+		assertEquals(roomWidth * 0.96f / wideWidth, wideFull, 0.001f)
+		assertEquals(roomWidth * 0.96f, wideWidth * wideFull, 0.01f)
+		assertTrue(wideHeight * wideFull <= roomHeight * 0.96f)
+
+		val tallWidth = 100f
+		val tallHeight = 5000f
+		val tallBase = bubbleZoomFactor(tallWidth, tallHeight, roomWidth, roomHeight)
+		val tallFull = adjustBubbleZoom(
+			tallBase, BUBBLE_ZOOM_LEVEL_FULL, tallWidth, tallHeight, roomWidth, roomHeight,
+		)
+		assertEquals(roomHeight * 0.96f / tallHeight, tallFull, 0.001f)
+		assertEquals(roomHeight * 0.96f, tallHeight * tallFull, 0.01f)
+		assertTrue(tallWidth * tallFull <= roomWidth * 0.96f)
+
+		val padded = adjustBubbleZoom(
+			wideBase, BUBBLE_ZOOM_LEVEL_FULL, wideWidth, wideHeight, roomWidth, roomHeight, joined = true,
+		)
+		assertTrue(padded < wideFull)
+		assertEquals(roomWidth * 0.94f, wideWidth * padded, 0.01f)
+		assertTrue(adjustBubbleZoom(0.5f, BUBBLE_ZOOM_LEVEL_FULL, wideWidth, wideHeight, roomWidth, roomHeight) == wideFull)
+		assertTrue(
+			adjustBubbleZoom(100f, 3, tallWidth, tallHeight, roomWidth, roomHeight) <= tallFull,
+		)
 	}
 
 	@Test

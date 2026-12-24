@@ -71,6 +71,9 @@ object PanelPlanner {
         }
     }
 
+    /** A planned panel together with the scale needed to fit it into the real measured viewport. */
+    data class PlannedPanel(val panel: Panel, val targetScale: Float)
+
     private data class Region(val panel: Panel, val merged: Boolean)
 
     /** Direction a merge run is growing in, so a group stays a single row or column (no L-shapes). */
@@ -98,6 +101,60 @@ object PanelPlanner {
             }
         }
         return result
+    }
+
+    /**
+     * Plans the panels exactly like [plan], then computes each panel's fit scale from the real
+     * measured view dimensions. Viewport aspect ratio, minimum on-screen area and wide containment
+     * are deliberately *not* used to discard or merge panels: on near-square displays the same page
+     * panels stay readable, and every panel keeps its own zoom target.
+     */
+    fun planForViewport(
+        ordered: List<Panel>,
+        bubbles: List<Panel>,
+        pageW: Int,
+        pageH: Int,
+        viewWidth: Float,
+        viewHeight: Float,
+        rightToLeft: Boolean,
+        config: Config = Config(),
+        minScale: Float = 0f,
+        fill: Float = 0.98f,
+    ): List<PlannedPanel> = plan(ordered, bubbles, pageW, pageH, rightToLeft, config).map { panel ->
+        PlannedPanel(
+            panel = panel,
+            targetScale = viewportTargetScale(
+                panel = panel,
+                pageW = pageW,
+                pageH = pageH,
+                viewWidth = viewWidth,
+                viewHeight = viewHeight,
+                minScale = minScale,
+                fill = fill,
+            ),
+        )
+    }
+
+    /** Real-pixel fit scale for one normalized panel in the measured viewport. */
+    fun viewportTargetScale(
+        panel: Panel,
+        pageW: Int,
+        pageH: Int,
+        viewWidth: Float,
+        viewHeight: Float,
+        minScale: Float = 0f,
+        fill: Float = 0.98f,
+        epsilon: Float = 0.01f,
+    ): Float {
+        if (pageW <= 0 || pageH <= 0 || viewWidth <= 0f || viewHeight <= 0f) return minScale
+        val panelWidth = panel.width * pageW
+        val panelHeight = panel.height * pageH
+        if (panelWidth <= epsilon || panelHeight <= epsilon) return minScale
+        val fit = minOf(
+            viewWidth * fill / panelWidth,
+            viewHeight * fill / panelHeight,
+        )
+        return maxOf(minScale, fit)
     }
 
     private fun mergeSmall(ordered: List<Panel>, config: Config): List<Region> {

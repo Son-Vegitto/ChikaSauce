@@ -50,19 +50,19 @@ class MlPanelDetector private constructor(
         val result = try {
             run(page)
         } catch (t: Throwable) {
-            Log.e(TAG, "Inference failed; returning no panels for reader fallback", t)
+            Log.e(TAG, "Inference failed; using quadrant panel fallback", t)
             DetectResult(emptyList(), emptyList(), page.width, page.height)
         }
         if (result.panels.isEmpty() || hasSingleFullPagePanel(result.panels)) {
-            Log.i(TAG, "panels=${result.panels.size} bubbles=${result.bubbles.size} planned=${result.panels.size}")
-            return@synchronized result.panels
+            Log.i(TAG, "panels=${result.panels.size} bubbles=${result.bubbles.size} planned=quadrants")
+            return@synchronized panelQuadrants(rightToLeft)
         }
         // Single shared post-processing path (gap-fill → order → merge/divide), same as iOS.
         val planned = PanelPipeline.zoomRegions(
             result.panels, result.bubbles, result.pageW, result.pageH, rightToLeft,
         )
         Log.i(TAG, "panels=${result.panels.size} bubbles=${result.bubbles.size} planned=${planned.size}")
-        if (planned.size < 2) listOf(Panel.FULL_PAGE) else planned
+        return@synchronized planned.ifEmpty { panelQuadrants(rightToLeft) }
     }
 
     /** ML detections for one page, normalized to [0,1]; page dimensions are in pixels. */

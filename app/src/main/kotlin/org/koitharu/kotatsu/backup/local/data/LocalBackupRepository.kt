@@ -44,6 +44,8 @@ import org.koitharu.kotatsu.backup.local.domain.BackupSection
 import org.koitharu.kotatsu.backup.local.domain.CustomCoverCodec
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.core.prefs.SPEECH_BUBBLE_ZOOM_LEVEL_MAX
+import org.koitharu.kotatsu.core.prefs.migrateLegacySpeechBubbleZoomLevel
 import org.koitharu.kotatsu.core.prefs.SourceSettings
 import org.koitharu.kotatsu.core.util.CompositeResult
 import org.koitharu.kotatsu.core.util.progress.Progress
@@ -497,16 +499,20 @@ class LocalBackupRepository @Inject constructor(
 		return runCatchingCancellable {
 			val map = json.decodeFromString<Map<String, BackupPrimitive>>(input.readBytes().decodeToString())
 				.toMutableMap()
-			val hasZoomLevelMigration = (map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED] as? BackupPrimitive.BoolValue)
-				?.value == true
-			if (!hasZoomLevelMigration) {
+			val hasV2ZoomLevelMigration =
+				(map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_V2_MIGRATED] as? BackupPrimitive.BoolValue)?.value == true
+			if (!hasV2ZoomLevelMigration) {
+				val hasSevenLevelMigration =
+					(map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED] as? BackupPrimitive.BoolValue)?.value == true
 				val oldZoomLevel = (map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL] as? BackupPrimitive.IntValue)?.value
 				if (oldZoomLevel != null) {
-					val level = oldZoomLevel.coerceIn(0, 3)
-					map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL] =
-						BackupPrimitive.IntValue(if (level < 2) level + 1 else level * 2)
+					map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL] = BackupPrimitive.IntValue(
+						migrateLegacySpeechBubbleZoomLevel(oldZoomLevel, hasSevenLevelMigration)
+							.coerceIn(0, SPEECH_BUBBLE_ZOOM_LEVEL_MAX),
+					)
 				}
 				map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED] = BackupPrimitive.BoolValue(true)
+				map[AppSettings.KEY_SPEECH_BUBBLE_ZOOM_LEVEL_V2_MIGRATED] = BackupPrimitive.BoolValue(true)
 			}
 			// Older backups may still carry app-lock state or per-install onboarding ids; drop them
 			// on restore so a backup never brings an app lock or the welcome screen to this device.

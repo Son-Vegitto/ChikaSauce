@@ -2,8 +2,41 @@ package org.koitharu.kotatsu.reader.ui.pager
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.koitharu.kotatsu.reader.detection.Panel
 
 class PanelViewportTransformTest {
+
+	@Test
+	fun `panel target scale fits measured viewport without default scale clamp`() {
+		val panel = Panel(0.02f, 0.02f, 0.48f, 0.48f)
+		val fit = panelTargetScale(
+			panel = panel,
+			sourceWidth = 1000f,
+			sourceHeight = 1200f,
+			viewWidth = 300f,
+			viewHeight = 400f,
+		)
+		assertEquals(300f * 0.98f / 460f, fit, 0.001f)
+
+		val tall = panelTargetScale(
+			panel = Panel(0.25f, 0f, 0.75f, 0.9f),
+			sourceWidth = 1000f,
+			sourceHeight = 2000f,
+			viewWidth = 400f,
+			viewHeight = 800f,
+		)
+		assertEquals(800f * 0.98f / 1800f, tall, 0.001f)
+
+		val bounded = panelTargetScale(
+			panel = panel,
+			sourceWidth = 1000f,
+			sourceHeight = 1200f,
+			viewWidth = 300f,
+			viewHeight = 400f,
+			minScale = 1.5f,
+		)
+		assertEquals(1.5f, bounded, 0.0001f)
+	}
 
 	@Test
 	fun `panel center is adjusted for viewport offset at target scale`() {

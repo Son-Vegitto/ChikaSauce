@@ -67,6 +67,29 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.EmptyCoroutineContext
 
+internal const val SPEECH_BUBBLE_ZOOM_LEVEL_MAX = 9
+
+/**
+ * Maps either the original 4-stop speech-bubble zoom setting or the intermediate 7-stop setting
+ * (1x..3.5x + Full) onto the current 10-stop setting (2x..10x + Full). Full always stays Full.
+ */
+internal fun migrateLegacySpeechBubbleZoomLevel(value: Int, sevenLevelScheme: Boolean): Int {
+	val raw = value.coerceAtLeast(0)
+	if (raw > 6) return raw.coerceAtMost(SPEECH_BUBBLE_ZOOM_LEVEL_MAX)
+	val oldSeven = if (sevenLevelScheme) {
+		raw
+	} else {
+		val ancient = raw.coerceAtMost(3)
+		if (ancient < 2) ancient + 1 else ancient * 2
+	}
+	return when {
+		oldSeven >= 6 -> 9 // Full
+		oldSeven >= 5 -> 2 // 3.5x -> 4x
+		oldSeven >= 3 -> 1 // 2.5x..3x -> 3x
+		else -> 0 // <=2x -> 2x
+	}
+}
+
 @Singleton
 class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 
@@ -569,7 +592,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_SEQUENTIAL_BUBBLE_STEPPING, false)
 
 	val speechBubbleZoomLevel: Int
-		get() = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0).coerceIn(0, 6)
+		get() = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0).coerceIn(0, SPEECH_BUBBLE_ZOOM_LEVEL_MAX)
 
 	val isReaderZoomButtonsEnabled: Boolean
 		get() = prefs.getBoolean(KEY_READER_ZOOM_BUTTONS, false)
@@ -1535,14 +1558,15 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	}
 
 	private fun migrateSpeechBubbleZoomLevel() {
-		if (prefs.getBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED, false)) return
+		if (prefs.getBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_V2_MIGRATED, false)) return
 		prefs.edit {
 			if (prefs.contains(KEY_SPEECH_BUBBLE_ZOOM_LEVEL)) {
-				val oldLevel = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0).coerceIn(0, 3)
-				val newLevel = if (oldLevel < 2) oldLevel + 1 else oldLevel * 2
-				putInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, newLevel)
+				val value = prefs.getInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, 0)
+				val sevenLevelScheme = prefs.getBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED, false)
+				putInt(KEY_SPEECH_BUBBLE_ZOOM_LEVEL, migrateLegacySpeechBubbleZoomLevel(value, sevenLevelScheme))
 			}
 			putBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED, true)
+			putBoolean(KEY_SPEECH_BUBBLE_ZOOM_LEVEL_V2_MIGRATED, true)
 		}
 	}
 
@@ -1672,6 +1696,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_READER_ANIMATION = "reader_animation2"
 		const val KEY_READER_PAGE_TURN_SIMULATION = "reader_page_turn_simulation"
 		internal const val KEY_SPEECH_BUBBLE_ZOOM_LEVEL_MIGRATED = "speech_bubble_zoom_level_migrated"
+		internal const val KEY_SPEECH_BUBBLE_ZOOM_LEVEL_V2_MIGRATED = "speech_bubble_zoom_level_v2_migrated"
 		const val KEY_READER_CONTROLS = "reader_controls_order"
 		private const val KEY_READER_CONTROLS_LEGACY = "reader_controls"
 		const val KEY_READER_MODE = "reader_mode"
