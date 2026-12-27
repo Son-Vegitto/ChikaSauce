@@ -138,7 +138,7 @@ internal class SpeechBubbleZoom(
 		}
 	}
 
-	private class Stop(val sources: List<Page>, val target: Target)
+	private class Stop(val sources: List<Page>, val target: Target, val fallback: Boolean = false)
 
 	/** Steps through speech bubbles on the visible page(s), optionally exposing the navigation pill. */
 	inner class Guide(
@@ -150,6 +150,8 @@ internal class SpeechBubbleZoom(
 	) : ViewTreeObserver.OnPreDrawListener {
 		private val worker = Dispatchers.Default.limitedParallelism(1)
 		private var job: Job? = null
+		private var scanGeneration = 0L
+		private var lastRoom: RectF? = null
 		private var visible = emptyList<Page>()
 		private var stops = emptyList<Stop>()
 		private var index = 0
@@ -179,7 +181,10 @@ internal class SpeechBubbleZoom(
 
 		fun close() {
 			root.viewTreeObserver.removeOnPreDrawListener(this)
+			scanGeneration++
 			job?.cancel()
+			job = null
+			lastRoom = null
 			pendingMove = 0
 			dismiss(false)
 			dock?.root?.isVisible = false
@@ -189,6 +194,8 @@ internal class SpeechBubbleZoom(
 		}
 
 		fun reset(id: Long?, readerMode: ReaderMode?) {
+			scanGeneration++
+			lastRoom = null
 			progressBySelection.clear()
 			selectionKey = null
 			if (chapter != id) {
@@ -211,6 +218,7 @@ internal class SpeechBubbleZoom(
 			dock?.next?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_previous else R.string.guided_next)
 			visible = emptyList()
 			job?.cancel()
+			job = null
 			pendingMove = 0
 			stops = emptyList()
 			overview()
@@ -248,6 +256,18 @@ internal class SpeechBubbleZoom(
 			}
 			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
+			if (stops.isEmpty()) {
+				// A page without stops must never turn on the second forward tap. Force a rescan
+				// and wait for the quadrant fallback instead.
+				scanGeneration++
+				job?.cancel()
+				job = null
+				visible = emptyList()
+				lastRoom = null
+				overview()
+				root.invalidate()
+				return
+			}
 			val next = if (pageCompleted) {
 				if (delta > 0) {
 					entering = delta
@@ -282,7 +302,16 @@ internal class SpeechBubbleZoom(
 			val page = stop.sources.first()
 			val room = availableRoom() ?: return
 			dismiss()
-			if (enlarge(stop.sources, stop.target, page, page.image.getCenter(), room, zoomLevel())) {
+			if (enlarge(
+					stop.sources,
+					stop.target,
+					page,
+					page.image.getCenter(),
+					room,
+					zoomLevel(),
+					force = stop.fallback,
+				) || stop.fallback
+			) {
 				index = next
 				saveProgress()
 				updatePositionButton()
@@ -311,7 +340,10 @@ internal class SpeechBubbleZoom(
 				selectionKey = null
 				visible = emptyList()
 				stops = emptyList()
+				scanGeneration++
 				job?.cancel()
+				job = null
+				lastRoom = null
 				pendingMove = 0
 				index = 0
 				pageCompleted = false
@@ -322,10 +354,12 @@ internal class SpeechBubbleZoom(
 			}
 			orderedRightToLeft = direction
 			val current = pages()
+			val space = availableRoom()
+			val roomChanged = lastRoom != null && lastRoom != space
+			if (current == visible && !roomChanged) return true
 			val nextKey = selectionKey(current)
-			if (current == visible) return true
 			val sameSelection = nextKey != null && nextKey == selectionKey
-			if (sameSelection && current.any { page ->
+			if (!roomChanged && sameSelection && current.any { page ->
 					val previousScale = visible.firstOrNull {
 						it.image === page.image && it.identity == page.identity
 					}?.imageScale
@@ -335,71 +369,112 @@ internal class SpeechBubbleZoom(
 				return true
 			}
 			saveProgress()
+			if (space == null) {
+				// Insets/layout are not ready yet. Retry from preDraw instead of caching empty stops.
+				scanGeneration++
+				job?.cancel()
+				job = null
+				lastRoom = null
+				visible = emptyList()
+				stops = emptyList()
+				pendingMove = 0
+				updatePositionButton()
+				return true
+			}
 			visible = current
 			selectionKey = nextKey
 			job?.cancel()
 			pendingMove = 0
 			stops = emptyList()
+			val generation = ++scanGeneration
+			val rtlOrder = direction
+			val order = if (rtlOrder) BubbleOrder.RTL else BubbleOrder.LTR
+			val expectedRoom = RectF(space)
+			lastRoom = RectF(expectedRoom)
 			job = scope.launch {
 				// Wait for page turns, pans and pinches to settle before reading the tiles.
 				delay(160)
 				ensureActive()
-				val space = availableRoom() ?: return@launch
-				val rtlOrder = isRightToLeft()
-				orderedRightToLeft = rtlOrder
-				val order = if (rtlOrder) BubbleOrder.RTL else BubbleOrder.LTR
+				if (generation != scanGeneration) return@launch
 				val result = ArrayList<Stop>()
 				for (page in current.sortedBy { if (rtlOrder) -it.bounds.left else it.bounds.left }) {
 					ensureActive()
+					if (generation != scanGeneration || orderedRightToLeft != rtlOrder) return@launch
 					val sources = listOf(page)
 					val patch = RectF(page.bounds)
-					if (patch.width() < 50 || patch.height() < 30) continue
-					val resolution = if (patch.width() > patch.height()) 1200f else 760f
-					val scale = minOf(resolution / patch.width(), 1620f / patch.height())
-					val w = ceil(patch.width() * scale).toInt()
-					val h = ceil(patch.height() * scale).toInt()
-					val pixels = sources.sample(patch, scale, w, h)
-					val bank = memory
-					val hits = if (pixels != null) {
-						try {
-							withContext(worker) {
-								GuidedPage(pixels, w, h).scan(order, { it.width < w * .92 && it.height < 1200 }, bank) {
-									ensureActive()
+					val pageStops = ArrayList<Stop>()
+					if (patch.width() >= 50f && patch.height() >= 30f) {
+						val resolution = if (patch.width() > patch.height()) 1200f else 760f
+						val scale = minOf(resolution / patch.width(), 1620f / patch.height())
+						val w = ceil(patch.width() * scale).toInt()
+						val h = ceil(patch.height() * scale).toInt()
+						val hits = if (w > 0 && h > 0) {
+							try {
+								val sampled = sources.sample(patch, scale, w, h)
+								if (sampled != null) {
+									val bank = memory
+									withContext(worker) {
+										GuidedPage(sampled, w, h).scan(
+											order,
+											{ it.width < w * .92 && it.height < 1200 },
+											bank,
+										) {
+											ensureActive()
+										}
+									}
+								} else {
+									emptyList()
 								}
+							} catch (e: CancellationException) {
+								throw e
+							} catch (_: Throwable) {
+								emptyList()
 							}
-						} catch (e: CancellationException) {
-							throw e
-						} catch (_: Throwable) {
+						} else {
 							emptyList()
 						}
-					} else {
-						emptyList()
-					}
-					val pageStops = ArrayList<Stop>()
-					for (hit in hits) {
-						val origin = RectF(patch).apply { offset(hit.x / scale, hit.y / scale) }
-						val target = Target(origin, hit.bubble, scale)
-						if (target.fit(space) >= 1.1f) pageStops.add(Stop(sources, target))
+						ensureActive()
+						if (generation != scanGeneration || orderedRightToLeft != rtlOrder) return@launch
+						for (hit in hits) {
+							val origin = RectF(patch).apply { offset(hit.x / scale, hit.y / scale) }
+							val target = Target(origin, hit.bubble, scale)
+							if (target.fit(expectedRoom) >= 1.1f) pageStops.add(Stop(sources, target))
+						}
 					}
 					if (pageStops.isEmpty()) {
-						// Zero detected bubbles (or a failed scan): keep sequential stepping useful by
-						// stepping through the four quadrants in reading order instead.
+						// Zero detected bubbles (or a failed scan): always step through all four
+						// quadrants in reading order, even if the page is currently zoomed.
 						val pagePatch = RectF(page.fullBounds)
-						for (quadrant in panelQuadrants(order == BubbleOrder.RTL)) {
-							val bounds = BubbleBounds(
-								(quadrant.left * pagePatch.width()).roundToInt(),
-								(quadrant.top * pagePatch.height()).roundToInt(),
-								(quadrant.right * pagePatch.width()).roundToInt(),
-								(quadrant.bottom * pagePatch.height()).roundToInt(),
-							)
-							val target = Target(pagePatch, bounds, 1f, null)
-							if (target.fit(space) >= 1.1f) pageStops.add(Stop(sources, target))
+						if (pagePatch.width() > 0f && pagePatch.height() > 0f) {
+							for (quadrant in panelQuadrants(rtlOrder)) {
+								val left = (quadrant.left * pagePatch.width()).roundToInt()
+								val top = (quadrant.top * pagePatch.height()).roundToInt()
+								val right = (quadrant.right * pagePatch.width()).roundToInt()
+								val bottom = (quadrant.bottom * pagePatch.height()).roundToInt()
+								if (right <= left || bottom <= top) continue
+								val bounds = BubbleBounds(left, top, right, bottom)
+								val target = Target(pagePatch, bounds, 1f, null)
+								pageStops.add(Stop(sources, target, fallback = true))
+							}
 						}
 					}
 					result += pageStops
 				}
 				ensureActive()
-				if (!isCurrentSelection(current)) return@launch
+				if (generation != scanGeneration ||
+					!isCurrentSelection(current) ||
+					availableRoom() != expectedRoom ||
+					orderedRightToLeft != rtlOrder
+				) {
+					if (generation == scanGeneration) {
+						visible = emptyList()
+						lastRoom = null
+						job = null
+						stops = emptyList()
+						updatePositionButton()
+					}
+					return@launch
+				}
 				stops = result
 				job = null
 				val queued = pendingMove
@@ -464,6 +539,7 @@ internal class SpeechBubbleZoom(
 		private var job: Job? = null
 		private var preScanJob: Job? = null
 		private var scanGeneration = 0L
+		private var viewportGeneration = 0L
 		private var panelResetGeneration = 0L
 		private var visible = emptyList<Page>()
 		private var attached = emptyList<Pair<SubsamplingScaleImageView, PageIdentity?>>()
@@ -761,6 +837,15 @@ internal class SpeechBubbleZoom(
 			}
 			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
+			if (stops.isEmpty()) {
+				// Never advance/complete an empty stop list: that would turn the page on the
+				// second forward tap instead of stepping the quadrant fallback.
+				setPanelIndex(0)
+				if (visible.isNotEmpty()) {
+					launchScan(visible, resetCamera = false, preserveIndex = true)
+				}
+				return
+			}
 			if (index == 0) {
 				val resumed = resumeBookmark.consumeForPageTurn(
 					pageKey = bookmarkKey(),
@@ -841,6 +926,13 @@ internal class SpeechBubbleZoom(
 			return abs(currentScale - stop.targetScale) <= PANEL_SCALE_EPSILON &&
 				abs(currentCenter.x - stop.center.x) <= PANEL_CENTER_EPSILON &&
 				abs(currentCenter.y - stop.center.y) <= PANEL_CENTER_EPSILON
+		}
+
+		private fun isOverviewNoOp(stop: PanelStop, resting: PanelRestingState?): Boolean {
+			if (resting == null) return false
+			return abs(resting.scale - stop.targetScale) <= PANEL_SCALE_EPSILON &&
+				abs(resting.center.x - stop.center.x) <= PANEL_CENTER_EPSILON &&
+				abs(resting.center.y - stop.center.y) <= PANEL_CENTER_EPSILON
 		}
 
 		private fun cameraScaleOf(image: SubsamplingScaleImageView): Float {
@@ -1095,23 +1187,41 @@ internal class SpeechBubbleZoom(
 				}
 				if (except == null) focusedImage = null
 			}
-			if (resolvedPanels.isEmpty()) {
-				resetToResting()
-				return
-			}
+			viewportGeneration++
+			val scanWasRunning = job?.isActive == true
+			job?.cancel()
+			job = null
+			preScanJob?.cancel()
+			preScanJob = null
+
 			val rtl = rightToLeft()
 			orderedRightToLeft = rtl
 			val orderedPages = (if (current.isNotEmpty()) current else visible)
 				.sortedBy { if (rtl) -it.fullBounds.centerX() else it.fullBounds.centerX() }
 			val rebuilt = ArrayList<PanelStop>()
+			var missingPanels = false
 			for (page in orderedPages) {
 				val identity = page.identity ?: continue
-				val panels = resolvedPanels[identity] ?: continue
 				val measured = measuredSizeOf(page.image) ?: continue
-				rebuilt += page.toPanelStops(panels, measured)
+				val panels = resolvedPanels[identity] ?: run {
+					missingPanels = true
+					panelQuadrants(rtl)
+				}
+				rebuilt += effectivePanelStops(
+					page = page,
+					panels = panels,
+					measured = measured,
+					resting = restingStates[page.image],
+					rtl = rtl,
+				)
 			}
 			if (rebuilt.isEmpty()) {
+				stops = emptyList()
+				setPanelIndex(0)
 				resetToResting()
+				if (orderedPages.isNotEmpty()) {
+					launchScan(current, resetCamera = false, preserveIndex = true)
+				}
 				return
 			}
 			val previousActive = if (index in 1..stops.size) {
@@ -1124,7 +1234,7 @@ internal class SpeechBubbleZoom(
 				val matched = rebuilt.indexOfFirst {
 					it.identity == previousActive.first && it.ordinal == previousActive.second
 				}
-				if (matched >= 0) matched + 1 else index.coerceIn(0, stops.size + 1)
+				if (matched >= 0) matched + 1 else 0
 			} else {
 				index.coerceIn(0, stops.size + 1)
 			}
@@ -1143,6 +1253,9 @@ internal class SpeechBubbleZoom(
 			} else {
 				resetToResting()
 			}
+			if (missingPanels || scanWasRunning) {
+				launchScan(current, resetCamera = false, preserveIndex = true)
+			}
 		}
 
 		private fun launchScan(current: List<Page>, resetCamera: Boolean, preserveIndex: Boolean) {
@@ -1150,6 +1263,7 @@ internal class SpeechBubbleZoom(
 			preScanJob?.cancel()
 			preScanJob = null
 			val generation = ++scanGeneration
+			val viewportToken = viewportGeneration
 			val resetToken = panelResetGeneration
 			val rtl = rightToLeft()
 			orderedRightToLeft = rtl
@@ -1157,7 +1271,9 @@ internal class SpeechBubbleZoom(
 				val images = current.mapTo(HashSet()) { it.image }
 				for (page in current) {
 					ensureActive()
-					if (generation != scanGeneration || !isCurrentSelection(current)) return@launch
+					if (generation != scanGeneration || viewportToken != viewportGeneration ||
+						!isCurrentSelection(current)
+					) return@launch
 					val image = page.image
 					val center = image.getCenter() ?: continue
 					val identity = page.identity ?: continue
@@ -1189,8 +1305,11 @@ internal class SpeechBubbleZoom(
 				val scannablePages = readingPages.filter {
 					it.bounds == it.fullBounds && it.bounds.width() >= 50f && it.bounds.height() >= 30f
 				}
-				for (page in scannablePages) {
+				for (page in readingPages) {
 					ensureActive()
+					if (generation != scanGeneration || viewportToken != viewportGeneration ||
+						orderedRightToLeft != rtl || !isCurrentSelection(current)
+					) return@launch
 					val image = page.image
 					val measured = measuredSizeOf(image) ?: continue
 					measuredViewSizes[image] = measured
@@ -1202,21 +1321,76 @@ internal class SpeechBubbleZoom(
 					)
 					restingStates[image] = resting
 					(image as? ReaderPageImageView)?.updateDefaultScaleAndCenter(resting.scale, resting.center)
-					val rawPanels = page.identity?.let(panelCache::remove) ?: scanPanels(page, rtl)
-					val hasSpeechBubbles = PanelPipeline.needsSpeechBubbleCheck(rawPanels) &&
+					val scannable = page in scannablePages
+					val rawPanels = if (scannable) {
+						page.identity?.let(panelCache::remove) ?: scanPanels(page, rtl)
+					} else {
+						null
+					}
+					ensureActive()
+					if (generation != scanGeneration || viewportToken != viewportGeneration ||
+						orderedRightToLeft != rtl || !isCurrentSelection(current)
+					) return@launch
+					val hasSpeechBubbles = rawPanels != null &&
+						PanelPipeline.needsSpeechBubbleCheck(rawPanels) &&
 						scanSpeechBubbles(page, rtl) == true
+					ensureActive()
+					if (generation != scanGeneration || viewportToken != viewportGeneration ||
+						orderedRightToLeft != rtl || !isCurrentSelection(current)
+					) return@launch
 					val panels = PanelPipeline.resolveReaderPanels(rawPanels, hasSpeechBubbles, rtl)
 					page.identity?.let { resolvedPanels[it] = panels }
-					result += page.toPanelStops(panels, measured)
+					result += effectivePanelStops(
+						page = page,
+						panels = panels,
+						measured = measured,
+						resting = resting,
+						rtl = rtl,
+					)
 				}
 				ensureActive()
-				if (!isCurrentSelection(current) || generation != scanGeneration) return@launch
-				stops = result
-				job = null
+				if (!isCurrentSelection(current) || generation != scanGeneration ||
+					viewportToken != viewportGeneration || orderedRightToLeft != rightToLeft()
+				) return@launch
+				if (result.isEmpty()) {
+					job = null
+					if (preserveIndex) {
+						val queued = pendingMove
+						pendingMove = 0
+						if (queued != 0 && stops.isNotEmpty()) move(queued)
+					}
+					return@launch
+				}
 				if (preserveIndex) {
+					val queued = pendingMove
+					val previousIndex = index
+					val previousStops = stops
 					pendingMove = 0
-					setPanelIndex(index.coerceIn(0, stops.size + 1))
+					stops = result
+					val mappedIndex = when {
+						previousIndex in 1..previousStops.size -> {
+							val previous = previousStops[previousIndex - 1]
+							val matched = result.indexOfFirst { stop ->
+								stop.identity == previous.identity &&
+									stop.ordinal == previous.ordinal &&
+									abs(stop.center.x - previous.center.x) <= PANEL_CENTER_EPSILON &&
+									abs(stop.center.y - previous.center.y) <= PANEL_CENTER_EPSILON &&
+									abs(stop.targetScale - previous.targetScale) <= PANEL_SCALE_EPSILON
+							}
+							if (matched >= 0) matched + 1 else 0
+						}
+						previousIndex == previousStops.size + 1 -> stops.size + 1
+						else -> 0
+					}
+					job = null
+					setPanelIndex(mappedIndex)
+					if (previousIndex in 1..previousStops.size && mappedIndex == 0) {
+						restoreOverview()
+					}
+					if (queued != 0) move(queued)
 				} else {
+					stops = result
+					job = null
 					val resetDuringScan = resetToken != panelResetGeneration
 					val queued = pendingMove
 					val identities = scannablePages.mapNotNull { it.identity }
@@ -1242,8 +1416,9 @@ internal class SpeechBubbleZoom(
 					)
 					if (queued != 0) move(queued)
 				}
+				val preScanGeneration = generation
 				preScanJob = scope.launch {
-					preScanNextAdjacent(scannablePages, rtl)
+					preScanNextAdjacent(scannablePages, rtl, preScanGeneration)
 					preScanJob = null
 				}
 			}
@@ -1281,7 +1456,7 @@ internal class SpeechBubbleZoom(
 					val missingStops = current.any { page ->
 						page.identity in nextSelection && stops.none { it.image === page.image }
 					}
-					if (missingStops && current.isNotEmpty()) {
+					if (missingStops && current.isNotEmpty() && job?.isActive != true) {
 						launchScan(current, resetCamera = false, preserveIndex = true)
 					}
 				} else if (viewSizeChanged) {
@@ -1320,6 +1495,7 @@ internal class SpeechBubbleZoom(
 			preScanJob = null
 			pendingMove = 0
 			stops = emptyList()
+			setPanelIndex(0)
 			restingStates.clear()
 			launchScan(current, resetCamera = true, preserveIndex = false)
 			return true
@@ -1393,6 +1569,23 @@ internal class SpeechBubbleZoom(
 			}
 		}
 
+		private fun effectivePanelStops(
+			page: Page,
+			panels: List<Panel>,
+			measured: Pair<Int, Int>,
+			resting: PanelRestingState?,
+			rtl: Boolean,
+		): List<PanelStop> {
+			val direct = page.toPanelStops(panels, measured)
+			val collapsed = collapsesToTwoTapPageTurn(direct.size) { index ->
+				isOverviewNoOp(direct[index], resting)
+			}
+			if (direct.isNotEmpty() && !collapsed) return direct
+			// Empty, collapsed, or all no-op detections must not reduce stepping to a two-tap
+			// page turn. Use all four quadrants in the active reading direction instead.
+			return page.toPanelStops(panelQuadrants(rtl), measured)
+		}
+
 		private fun Page.toPanelStops(panels: List<Panel>, measured: Pair<Int, Int>): List<PanelStop> {
 			val result = ArrayList<PanelStop>(panels.size)
 			val (shownWidth, shownHeight) = shownSourceSize(image)
@@ -1419,12 +1612,15 @@ internal class SpeechBubbleZoom(
 			return result
 		}
 
-		private suspend fun preScanNextAdjacent(current: List<Page>, rtl: Boolean) {
+		private suspend fun preScanNextAdjacent(current: List<Page>, rtl: Boolean, generation: Long) {
+			if (generation != scanGeneration || orderedRightToLeft != rtl) return
 			val nextPage = findNextAdjacent(current) ?: return
 			val identity = nextPage.identity ?: return
 			if (identity in panelCache || !isAtOverviewScale(nextPage)) return
 			val panels = scanPanels(nextPage, rtl) ?: return
-			if (nextPage.image.isShown && nextPage.image.readerPageIdentity() == identity) {
+			if (generation == scanGeneration && orderedRightToLeft == rtl &&
+				nextPage.image.isShown && nextPage.image.readerPageIdentity() == identity
+			) {
 				panelCache[identity] = panels
 			}
 		}
@@ -1611,13 +1807,15 @@ internal class SpeechBubbleZoom(
 		center: PointF?,
 		room: RectF,
 		zoomLevel: Int,
+		force: Boolean = false,
 	): Boolean {
 		val density = root.resources.displayMetrics.density
 		// If the page is already zoomed in too far to enlarge both, keep the held one usable.
+		// Quadrant fallback steps still open a full-room crop even when the page is already zoomed.
 		var bubble = target.bubble
 		var bounds = target.bounds
 		var zoom = target.fit(room)
-		if (zoom < 1.1f) {
+		if (zoom < 1.1f && !force) {
 			val single = bubble?.single
 			if (single != null) {
 				bubble = single
