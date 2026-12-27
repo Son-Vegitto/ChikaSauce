@@ -16,6 +16,8 @@ import android.widget.FrameLayout
 import androidx.core.view.children
 import androidx.viewpager2.widget.ViewPager2
 import org.koitharu.kotatsu.core.util.ext.recyclerView
+import org.koitharu.kotatsu.reader.ui.pager.PageCurlGestureDecision
+import org.koitharu.kotatsu.reader.ui.pager.PageCurlGestureTracker
 import org.koitharu.kotatsu.reader.ui.pager.pageCurlDragProgress
 import org.koitharu.kotatsu.reader.ui.pager.pageCurlTurnVelocity
 import org.koitharu.kotatsu.reader.ui.pager.shouldCompletePageCurl
@@ -39,10 +41,10 @@ class PageCurlLayout @JvmOverloads constructor(
 	private var isCurrentZoomed: () -> Boolean = { false }
 
 	private val slop = ViewConfiguration.get(context).scaledTouchSlop
-	private var tracking = false
+	private val gestureTracker = PageCurlGestureTracker(slop.toFloat())
+	private var pendingGesture = false
+	private var consumeGesture = false
 	private var dragging = false
-	private var downX = 0f
-	private var downY = 0f
 	private var activeForward = true
 	private var activeTarget = -1
 	private var activeRightToLeft = false
@@ -72,7 +74,9 @@ class PageCurlLayout @JvmOverloads constructor(
 	fun cancelCurl() {
 		animator?.cancel()
 		animator = null
-		tracking = false
+		gestureTracker.reset()
+		pendingGesture = false
+		consumeGesture = false
 		dragging = false
 		curlProgress = 0f
 		recycleVelocity()
@@ -130,53 +134,48 @@ class PageCurlLayout @JvmOverloads constructor(
 		}
 		when (ev.actionMasked) {
 			MotionEvent.ACTION_DOWN -> {
-				tracking = canCurl()
+				gestureTracker.reset()
+				pendingGesture = false
+				consumeGesture = false
 				dragging = false
-				downX = ev.x
-				downY = ev.y
 				recycleVelocity()
-				if (tracking) {
+				if (canCurl()) {
+					gestureTracker.start(ev.x, ev.y)
 					velocityTracker = VelocityTracker.obtain().also { it.addMovement(ev) }
 				}
 			}
 
 			MotionEvent.ACTION_MOVE -> {
-				if (!tracking) return false
+				if (!gestureTracker.isTracking) return false
+				if (ev.pointerCount > 1) {
+					// Let pinch and other multi-pointer gestures reach the page.
+					gestureTracker.reset()
+					recycleVelocity()
+					return false
+				}
 				velocityTracker?.addMovement(ev)
-				val dx = ev.x - downX
-				val dy = ev.y - downY
-				if (abs(dx) > slop && abs(dx) > abs(dy) * 1.15f) {
-					if (!canCurl()) {
-						tracking = false
+				when (gestureTracker.move(ev.x, ev.y)) {
+					PageCurlGestureDecision.CLAIM_GESTURE -> {
+						// Own vertical-first drags so ViewPager2 cannot steal the horizontal part.
+						pendingGesture = true
+						return true
+					}
+
+					PageCurlGestureDecision.START_CURL -> {
+						if (startCurlAt(pager, ev.x)) return true
+						gestureTracker.reset()
 						recycleVelocity()
 						return false
 					}
-					val rtl = isRightToLeft()
-					val forward = if (rtl) dx > 0f else dx < 0f
-					val target = targetIndex(pager.currentItem, forward, rtl)
-					val count = pager.adapter?.itemCount ?: 0
-					if (target !in 0 until count) {
-						// At the first/last page let ViewPager2 handle the overscroll.
-						tracking = false
-						recycleVelocity()
-						return false
-					}
-					activeForward = forward
-					activeTarget = target
-					activeRightToLeft = rtl
-					val progress = pageCurlDragProgress(dx, width.toFloat(), rtl, forward)
-					if (!beginSnapshots(pager.currentItem, target, forward, rtl, progress)) {
-						tracking = false
-						recycleVelocity()
-						return false
-					}
-					dragging = true
-					return true
+
+					else -> Unit
 				}
 			}
 
 			MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-				tracking = false
+				gestureTracker.reset()
+				pendingGesture = false
+				consumeGesture = false
 				dragging = false
 				recycleVelocity()
 			}
@@ -186,11 +185,51 @@ class PageCurlLayout @JvmOverloads constructor(
 
 	override fun onTouchEvent(ev: MotionEvent): Boolean {
 		if (animator != null) return true
-		if (!dragging) return false
+		if (!dragging) {
+			if (consumeGesture) {
+				if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+					consumeGesture = false
+					gestureTracker.reset()
+					recycleVelocity()
+				}
+				return true
+			}
+			if (!pendingGesture) return false
+			when (ev.actionMasked) {
+				MotionEvent.ACTION_MOVE -> {
+					if (ev.pointerCount > 1) {
+						pendingGesture = false
+						consumeGesture = true
+						gestureTracker.reset()
+						recycleVelocity()
+						return true
+					}
+					velocityTracker?.addMovement(ev)
+					if (gestureTracker.move(ev.x, ev.y) == PageCurlGestureDecision.START_CURL) {
+						pendingGesture = false
+						val pager = pager
+						if (pager == null || !startCurlAt(pager, ev.x)) {
+							consumeGesture = true
+							gestureTracker.reset()
+							recycleVelocity()
+						}
+					}
+					return true
+				}
+
+				MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+					pendingGesture = false
+					gestureTracker.reset()
+					recycleVelocity()
+					return true
+				}
+			}
+			return true
+		}
 		velocityTracker?.addMovement(ev)
 		when (ev.actionMasked) {
 			MotionEvent.ACTION_MOVE -> {
-				val dx = ev.x - downX
+				val dx = gestureTracker.dragX(ev.x)
 				val progress = pageCurlDragProgress(
 					dx,
 					width.toFloat(),
@@ -203,7 +242,7 @@ class PageCurlLayout @JvmOverloads constructor(
 			}
 
 			MotionEvent.ACTION_UP -> {
-				val dx = ev.x - downX
+				val dx = gestureTracker.dragX(ev.x)
 				val progress = pageCurlDragProgress(
 					dx,
 					width.toFloat(),
@@ -219,6 +258,7 @@ class PageCurlLayout @JvmOverloads constructor(
 				val turnVelocity = pageCurlTurnVelocity(velocityX, activeRightToLeft, activeForward)
 				val complete = shouldCompletePageCurl(progress, turnVelocity)
 				dragging = false
+				gestureTracker.reset()
 				recycleVelocity()
 				animatingForward = activeForward
 				animatingTarget = activeTarget
@@ -235,6 +275,7 @@ class PageCurlLayout @JvmOverloads constructor(
 
 			MotionEvent.ACTION_CANCEL -> {
 				dragging = false
+				gestureTracker.reset()
 				recycleVelocity()
 				animateProgress(0f, 180) {
 					overlay?.clear()
@@ -242,6 +283,25 @@ class PageCurlLayout @JvmOverloads constructor(
 				return true
 			}
 		}
+		return true
+	}
+
+	private fun startCurlAt(pager: ViewPager2, dragX: Float): Boolean {
+		if (!canCurl()) return false
+		val rtl = isRightToLeft()
+		val forward = if (rtl) dragX > 0f else dragX < 0f
+		val target = targetIndex(pager.currentItem, forward, rtl)
+		val count = pager.adapter?.itemCount ?: 0
+		if (target !in 0 until count) {
+			// At the first/last page let ViewPager2 handle the overscroll.
+			return false
+		}
+		val progress = pageCurlDragProgress(dragX, width.toFloat(), rtl, forward)
+		if (!beginSnapshots(pager.currentItem, target, forward, rtl, progress)) return false
+		activeForward = forward
+		activeTarget = target
+		activeRightToLeft = rtl
+		dragging = true
 		return true
 	}
 
@@ -347,7 +407,9 @@ class PageCurlLayout @JvmOverloads constructor(
 		overlay?.clear()
 		curlProgress = 0f
 		dragging = false
-		tracking = false
+		pendingGesture = false
+		consumeGesture = false
+		gestureTracker.reset()
 	}
 
 	private fun recycleVelocity() {

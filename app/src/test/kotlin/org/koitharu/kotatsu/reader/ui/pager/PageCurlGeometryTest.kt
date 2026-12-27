@@ -76,4 +76,49 @@ class PageCurlGeometryTest {
 		assertNotEquals(front, back, 0.001f)
 		assertEquals(0f, computeSinglePageCurlX(0.5f, width, 1f, fromRight = true, back = true), 0.001f)
 	}
+
+	@Test
+	fun `horizontal drag starts the curl immediately`() {
+		val tracker = PageCurlGestureTracker(touchSlop = 8f)
+		tracker.start(100f, 100f)
+		assertEquals(PageCurlGestureDecision.NONE, tracker.move(104f, 100f))
+		assertEquals(PageCurlGestureDecision.START_CURL, tracker.move(110f, 100f))
+		assertEquals(10f, tracker.dragX(110f), 0.001f)
+	}
+
+	@Test
+	fun `vertical pre-slide is claimed and can still start a horizontal curl`() {
+		val tracker = PageCurlGestureTracker(touchSlop = 8f)
+		tracker.start(100f, 100f)
+		assertEquals(PageCurlGestureDecision.NONE, tracker.move(100f, 106f))
+		assertEquals(PageCurlGestureDecision.CLAIM_GESTURE, tracker.move(100f, 115f))
+		assertTrue(tracker.isClaimed)
+		// Keep following the finger while the drag remains vertical.
+		assertEquals(PageCurlGestureDecision.CONSUME, tracker.move(102f, 140f))
+		assertEquals(PageCurlGestureDecision.CONSUME, tracker.move(105f, 150f))
+		// Turning horizontal starts the turn relative to the vertical pivot.
+		assertEquals(PageCurlGestureDecision.CONSUME, tracker.move(108f, 150f))
+		assertEquals(PageCurlGestureDecision.START_CURL, tracker.move(114f, 150f))
+		assertEquals(9f, tracker.dragX(114f), 0.001f)
+	}
+
+	@Test
+	fun `vertical pre-slide can start a leftward curl`() {
+		val tracker = PageCurlGestureTracker(touchSlop = 8f)
+		tracker.start(200f, 100f)
+		assertEquals(PageCurlGestureDecision.CLAIM_GESTURE, tracker.move(200f, 120f))
+		assertEquals(PageCurlGestureDecision.START_CURL, tracker.move(188f, 120f))
+		assertEquals(-12f, tracker.dragX(188f), 0.001f)
+	}
+
+	@Test
+	fun `reset clears pending gesture state`() {
+		val tracker = PageCurlGestureTracker(touchSlop = 8f)
+		tracker.start(100f, 100f)
+		assertEquals(PageCurlGestureDecision.CLAIM_GESTURE, tracker.move(100f, 120f))
+		tracker.reset()
+		assertFalse(tracker.isTracking)
+		assertFalse(tracker.isClaimed)
+		assertEquals(PageCurlGestureDecision.NONE, tracker.move(150f, 120f))
+	}
 }

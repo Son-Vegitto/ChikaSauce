@@ -30,7 +30,6 @@ class PageCurlOverlayView @JvmOverloads constructor(
 		colorFilter = PorterDuffColorFilter(Color.argb(96, 0, 0, 0), PorterDuff.Mode.SRC_ATOP)
 	}
 	private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
-	private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 	private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 	private val vertsFront = FloatArray(MESH_VERT_COUNT)
 	private val vertsBack = FloatArray(MESH_VERT_COUNT)
@@ -123,54 +122,10 @@ class PageCurlOverlayView @JvmOverloads constructor(
 			canvas.restore()
 		}
 
-		drawCastShadow(canvas, apex, w, h, t)
 		drawFace(canvas, top, t, back = false)
 		// The back geometry projects columns in reverse order, which mirrors the sheet face.
 		drawFace(canvas, top, t, back = true)
 		drawSpecularRidge(canvas, apex, w, h, t)
-	}
-
-	private fun drawCastShadow(canvas: Canvas, apex: Float, w: Float, h: Float, t: Float) {
-		val intensity = sin(t * PI).toFloat().coerceAtLeast(0f)
-		val alpha = (0.20f * intensity * 255f).toInt().coerceIn(0, 255)
-		if (alpha <= 2) return
-		val shadowWidth = (w * 0.06f).coerceAtLeast(4f)
-		val start = if (peelingFromRight) apex else (apex - shadowWidth).coerceAtLeast(0f)
-		val end = if (peelingFromRight) (apex + shadowWidth).coerceAtMost(w) else apex
-		if (end <= start) return
-		shadowPaint.shader = if (peelingFromRight) {
-			LinearGradient(
-				start, 0f, end, 0f,
-				intArrayOf(Color.argb(alpha, 0, 0, 0), Color.argb(alpha * 45 / 100, 0, 0, 0), Color.TRANSPARENT),
-				floatArrayOf(0f, 0.4f, 1f),
-				Shader.TileMode.CLAMP,
-			)
-		} else {
-			LinearGradient(
-				start, 0f, end, 0f,
-				intArrayOf(Color.TRANSPARENT, Color.argb(alpha * 45 / 100, 0, 0, 0), Color.argb(alpha, 0, 0, 0)),
-				floatArrayOf(0f, 0.6f, 1f),
-				Shader.TileMode.CLAMP,
-			)
-		}
-		canvas.drawRect(start, 0f, end, h, shadowPaint)
-		shadowPaint.shader = null
-
-		// A softer second shadow under the lifted sheet on the revealed page.
-		val castWidth = (w * 0.10f).coerceAtLeast(6f)
-		val castStart = if (peelingFromRight) apex else (apex - castWidth).coerceAtLeast(0f)
-		val castEnd = if (peelingFromRight) (apex + castWidth).coerceAtMost(w) else apex
-		if (castEnd > castStart) {
-			val castAlpha = (alpha * 0.35f).toInt().coerceIn(0, 255)
-			shadowPaint.shader = LinearGradient(
-				castStart, 0f, castEnd, 0f,
-				intArrayOf(Color.argb(castAlpha, 0, 0, 0), Color.TRANSPARENT),
-				floatArrayOf(0f, 1f),
-				Shader.TileMode.CLAMP,
-			)
-			canvas.drawRect(castStart, 0f, castEnd, h, shadowPaint)
-			shadowPaint.shader = null
-		}
 	}
 
 	private fun drawFace(canvas: Canvas, bitmap: Bitmap, t: Float, back: Boolean) {
