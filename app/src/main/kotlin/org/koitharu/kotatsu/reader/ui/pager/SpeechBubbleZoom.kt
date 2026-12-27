@@ -645,8 +645,8 @@ internal class SpeechBubbleZoom(
 		/**
 		 * Double-tap zoom-out while panel stepping owns the page. The live pan/drag/fling camera is
 		 * settled and locked first, then the regular panel interpolation pipeline animates every
-		 * visible page back to its resting full-page viewport. Panel navigation stays enabled; the
-		 * next tap starts from the first panel again.
+		 * visible page back to its resting full-page viewport. Panel navigation stays enabled and
+		 * the active panel bookmark is kept so the next page-turn tap resumes where we left off.
 		 */
 		private fun zoomOutToFullPage(tapped: ReaderPageImageView) {
 			panelResetGeneration++
@@ -754,6 +754,7 @@ internal class SpeechBubbleZoom(
 			index = value
 			currentPanelIndex = if (value in 1..stops.size) value - 1 else -1
 			isPanelActive = currentPanelIndex >= 0
+			if (isPanelActive) recordPanelBookmark(value)
 		}
 
 		private fun bookmarkKey(): Set<PageIdentity>? {
@@ -777,7 +778,7 @@ internal class SpeechBubbleZoom(
 			resetToFullPage(source)
 		}
 
-		/** Leaving panel mode by zooming out starts the next panel tap from the first panel again. */
+		/** Leaving panel mode by zooming out resets the viewport while keeping the panel bookmark. */
 		private fun resetToFullPage(source: ReaderPageImageView? = null) {
 			panelResetGeneration++
 			setPanelIndex(0)
@@ -854,7 +855,7 @@ internal class SpeechBubbleZoom(
 					validIndices = 1..stops.size,
 				)
 				if (resumed != null) {
-					if (focusPanel(resumed, recordBookmark = false)) return
+					if (focusPanel(resumed, recordBookmark = true)) return
 					// The target view cannot be focused yet; keep the bookmark for the next tap.
 					resumeBookmark.recordActive(bookmarkKey(), resumed)
 				}

@@ -7,7 +7,7 @@ import org.junit.Test
 class PanelResumeBookmarkTest {
 
 	@Test
-	fun `zoom out keeps the last panel and forward or backward page turn resumes it once`() {
+	fun `zoom out keeps the last panel and forward or backward page turn resumes it repeatedly`() {
 		for (delta in listOf(1, -1)) {
 			val bookmark = PanelResumeBookmark<String>()
 			bookmark.recordActive("page-1", index = 3)
@@ -23,8 +23,10 @@ class PanelResumeBookmarkTest {
 					validIndices = 1..5,
 				),
 			)
-			assertNull(bookmark.lastActivePanelIndex)
-			assertNull(
+			// Resuming keeps the bookmark so another zoom-out resumes from the same/latest panel.
+			assertEquals(3, bookmark.lastActivePanelIndex)
+			assertEquals(
+				3,
 				bookmark.consumeForPageTurn(
 					pageKey = "page-1",
 					fromOverview = true,
@@ -36,7 +38,7 @@ class PanelResumeBookmarkTest {
 	}
 
 	@Test
-	fun `bookmark is consumed only from overview by a single page-turn step`() {
+	fun `bookmark is used only from overview by a single page-turn step`() {
 		val bookmark = PanelResumeBookmark<String>()
 		bookmark.recordActive("page-1", index = 2)
 
@@ -45,7 +47,22 @@ class PanelResumeBookmarkTest {
 		assertEquals(2, bookmark.lastActivePanelIndex)
 
 		assertEquals(2, bookmark.consumeForPageTurn("page-1", fromOverview = true, delta = 1, validIndices = 1..5))
-		assertNull(bookmark.lastActivePanelIndex)
+		assertEquals(2, bookmark.lastActivePanelIndex)
+	}
+
+	@Test
+	fun `repeated zoom-out and resume cycles keep the latest panel on the same page`() {
+		val bookmark = PanelResumeBookmark<String>()
+		bookmark.recordActive("page-1", index = 2)
+		assertEquals(2, bookmark.consumeForPageTurn("page-1", true, 1, 1..5))
+		bookmark.recordActive("page-1", index = 4)
+
+		assertEquals(4, bookmark.consumeForPageTurn("page-1", true, -1, 1..5))
+		assertEquals(4, bookmark.lastActivePanelIndex)
+		bookmark.recordActive("page-1", index = 5)
+
+		assertEquals(5, bookmark.consumeForPageTurn("page-1", true, 1, 1..5))
+		assertEquals(5, bookmark.lastActivePanelIndex)
 	}
 
 	@Test
@@ -69,7 +86,7 @@ class PanelResumeBookmarkTest {
 		bookmark.recordActive("page-2", index = 2)
 
 		assertEquals(2, bookmark.consumeForPageTurn("page-2", fromOverview = true, delta = -1, validIndices = 1..5))
-		assertNull(bookmark.lastActivePanelIndex)
+		assertEquals(2, bookmark.lastActivePanelIndex)
 	}
 
 	@Test
