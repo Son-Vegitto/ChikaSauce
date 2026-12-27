@@ -63,7 +63,7 @@ object PanelPipeline {
     ) {
         panelQuadrants(rightToLeft)
     } else {
-        panels
+        PanelOrdering.order(panels, rightToLeft)
     }
 
     /**

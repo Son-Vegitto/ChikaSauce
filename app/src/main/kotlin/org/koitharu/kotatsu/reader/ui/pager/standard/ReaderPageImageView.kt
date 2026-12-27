@@ -167,6 +167,12 @@ class ReaderPageImageView @JvmOverloads constructor(
 			pendingDoubleTapZoomOut = false
 			return
 		}
+		if (!guidedPanelActive && !guidedTransitionRunning && isAtDefaultScale()) {
+			// From an unzoomed full-page viewport, leave SSIV's own quick-scale state untouched:
+			// a plain second tap zooms in on tap-up, while double-tap-and-drag keeps scaling.
+			pendingDoubleTapZoomOut = false
+			return
+		}
 		// SSIV cancels a running fling or interruptible animation itself on the incoming DOWN,
 		// notifying animation listeners, and blocks input during non-interruptible zooms.
 		settleInteraction(cancelAnimation = false)

@@ -38,7 +38,6 @@ import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.hapticFeedback
 import org.koitharu.kotatsu.core.util.ext.setContentDescriptionAndTooltip
 import org.koitharu.kotatsu.databinding.ViewGuidedReadingBinding
-import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.reader.detection.Panel
 import org.koitharu.kotatsu.reader.detection.PanelPipeline
 import org.koitharu.kotatsu.reader.detection.PanelSource
@@ -51,7 +50,6 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** A temporary close-up. The pager, scroll position and the user's own zoom never move. */
-private val LTR_TAGS = setOf("manhwa", "manhua", "webtoon", "webtoons", "comic", "comics", "western", "манхва", "маньхуа", "комикс", "комиксы")
 private const val PANEL_SCALE_EPSILON = 0.001f
 private const val PANEL_CENTER_EPSILON = 1f
 internal typealias PageIdentity = Triple<Long, Long, Boolean>
@@ -62,6 +60,7 @@ internal class SpeechBubbleZoom(
 	private val root: ViewGroup,
 	private val reader: ViewGroup,
 	private val activePages: () -> Set<PageIdentity>?,
+	private val isRightToLeft: () -> Boolean,
 ) : OnBackPressedCallback(false) {
 	private var animation: ValueAnimator? = null
 	private var lastBubble: Pair<PageIdentity?, RectF>? = null
@@ -164,9 +163,7 @@ internal class SpeechBubbleZoom(
 		private var chapter: Long? = null
 		private var memory = LetterBank()
 		private var mode: ReaderMode? = null
-		private var tagRtl: Boolean? = null
-		private var greyPages = 0
-		private var colourPages = 0
+		private var orderedRightToLeft: Boolean? = null
 
 		init {
 			// Holding the number goes back to the whole page; a stray tap does nothing.
@@ -191,16 +188,15 @@ internal class SpeechBubbleZoom(
 			dock?.position?.setOnLongClickListener(null)
 		}
 
-		fun reset(id: Long?, readerMode: ReaderMode?, tags: Collection<MangaTag>?) {
+		fun reset(id: Long?, readerMode: ReaderMode?) {
 			progressBySelection.clear()
 			selectionKey = null
 			if (chapter != id) {
 				memory = LetterBank()
-				greyPages = 0
-				colourPages = 0
 			}
 			chapter = id
 			mode = readerMode
+			orderedRightToLeft = isRightToLeft()
 			// Right-to-left pages move forward with the left arrow.
 			val forward = if (readerMode == ReaderMode.REVERSED) -1 else 1
 			dock?.previous?.setOnClickListener {
@@ -213,13 +209,6 @@ internal class SpeechBubbleZoom(
 			}
 			dock?.previous?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_next else R.string.guided_previous)
 			dock?.next?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_previous else R.string.guided_next)
-			// Bubble order follows the comic, not the page-turn direction.
-			val names = tags.orEmpty().mapTo(HashSet()) { it.title.trim().lowercase() }
-			tagRtl = when {
-				names.any { it in LTR_TAGS } -> false
-				"manga" in names || "манга" in names -> true
-				else -> null
-			}
 			visible = emptyList()
 			job?.cancel()
 			pendingMove = 0
@@ -227,6 +216,8 @@ internal class SpeechBubbleZoom(
 			overview()
 			root.invalidate()
 		}
+
+		fun isSteppingActive(): Boolean = (index in 1..stops.size && isEnabled) || pendingMove != 0
 
 		fun overview() {
 			dismiss()
@@ -313,6 +304,23 @@ internal class SpeechBubbleZoom(
 		}
 
 		override fun onPreDraw(): Boolean {
+			val direction = isRightToLeft()
+			if (orderedRightToLeft != null && orderedRightToLeft != direction) {
+				// Direction changed while this page was cached: drop the old ordering and rescan.
+				progressBySelection.clear()
+				selectionKey = null
+				visible = emptyList()
+				stops = emptyList()
+				job?.cancel()
+				pendingMove = 0
+				index = 0
+				pageCompleted = false
+				entering = 0
+				enteredAt = 0L
+				dismiss()
+				updatePositionButton()
+			}
+			orderedRightToLeft = direction
 			val current = pages()
 			val nextKey = selectionKey(current)
 			if (current == visible) return true
@@ -337,9 +345,11 @@ internal class SpeechBubbleZoom(
 				delay(160)
 				ensureActive()
 				val space = availableRoom() ?: return@launch
-				val reversed = mode == ReaderMode.REVERSED
+				val rtlOrder = isRightToLeft()
+				orderedRightToLeft = rtlOrder
+				val order = if (rtlOrder) BubbleOrder.RTL else BubbleOrder.LTR
 				val result = ArrayList<Stop>()
-				for (page in current.sortedBy { if (reversed) -it.bounds.left else it.bounds.left }) {
+				for (page in current.sortedBy { if (rtlOrder) -it.bounds.left else it.bounds.left }) {
 					ensureActive()
 					val sources = listOf(page)
 					val patch = RectF(page.bounds)
@@ -349,20 +359,6 @@ internal class SpeechBubbleZoom(
 					val w = ceil(patch.width() * scale).toInt()
 					val h = ceil(patch.height() * scale).toInt()
 					val pixels = sources.sample(patch, scale, w, h)
-					var rtlOrder = tagRtl ?: (reversed || greyPages > colourPages)
-					val order = if (pixels != null) {
-						// Black-and-white chapters are almost always manga; colour ones follow the page mode.
-						val colourful = (pixels.indices step 31).count {
-							val p = pixels[it]
-							val r = p shr 16 and 255; val g = p shr 8 and 255; val b = p and 255
-							maxOf(r, g, b) - minOf(r, g, b) > 48
-						} * 31 > pixels.size / 100
-						if (colourful) colourPages++ else greyPages++
-						rtlOrder = tagRtl ?: (reversed || greyPages > colourPages)
-						if (rtlOrder) BubbleOrder.RTL else BubbleOrder.LTR
-					} else {
-						if (rtlOrder) BubbleOrder.RTL else BubbleOrder.LTR
-					}
 					val bank = memory
 					val hits = if (pixels != null) {
 						try {
@@ -479,6 +475,8 @@ internal class SpeechBubbleZoom(
 		private val restingStates = HashMap<SubsamplingScaleImageView, PanelRestingState>()
 		private val originalStates = HashMap<PageIdentity, PanelOriginalState>()
 		private val progressByPage = HashMap<PageIdentity, PanelProgress>()
+		private val resumeBookmark = PanelResumeBookmark<Set<PageIdentity>>()
+		private var orderedRightToLeft: Boolean? = null
 		private var index = 0
 		private var currentPanelIndex = -1
 		private var isPanelActive = false
@@ -513,6 +511,8 @@ internal class SpeechBubbleZoom(
 			panelCache.clear()
 			resolvedPanels.clear()
 			measuredViewSizes.clear()
+			resumeBookmark.clear()
+			orderedRightToLeft = null
 			restoreOriginalState()
 			progressByPage.clear()
 		}
@@ -524,6 +524,29 @@ internal class SpeechBubbleZoom(
 		}
 
 		fun step(delta: Int) = move(delta)
+
+		/** True only while a panel close-up or transition is actually active, not merely enabled. */
+		fun isSteppingActive(): Boolean =
+			isPanelActive || focusedImage != null || animatingImages.isNotEmpty() ||
+				panelAnimation != null || pendingMove != 0
+
+		/** Drops order-dependent caches after a reading-direction or title change. */
+		fun invalidateOrdering() {
+			orderedRightToLeft = rightToLeft()
+			scanGeneration++
+			job?.cancel()
+			job = null
+			resetToFullPage()
+			panelCache.clear()
+			resolvedPanels.clear()
+			stops = emptyList()
+			progressByPage.clear()
+			resumeBookmark.clear()
+			activeSelection = null
+			visible = emptyList()
+			setPanelIndex(0)
+			root.invalidate()
+		}
 
 		fun onReaderDoubleTap(rawX: Float, rawY: Float) {
 			val page = pages().firstOrNull { it.bounds.contains(rawX, rawY) }
@@ -657,6 +680,16 @@ internal class SpeechBubbleZoom(
 			isPanelActive = currentPanelIndex >= 0
 		}
 
+		private fun bookmarkKey(): Set<PageIdentity>? {
+			activeSelection?.takeIf { it.isNotEmpty() }?.let { return it }
+			return visible.mapNotNullTo(LinkedHashSet()) { it.identity }.takeIf { it.isNotEmpty() }
+		}
+
+		private fun recordPanelBookmark(index: Int) {
+			if (index !in 1..stops.size) return
+			resumeBookmark.recordActive(bookmarkKey(), index)
+		}
+
 		private fun attachExitListener(image: SubsamplingScaleImageView) {
 			val view = image as? ReaderPageImageView ?: return
 			if (observedExitViews.add(view)) {
@@ -728,6 +761,19 @@ internal class SpeechBubbleZoom(
 			}
 			if (!isCurrentSelection(visible)) return
 			pendingMove = 0
+			if (index == 0) {
+				val resumed = resumeBookmark.consumeForPageTurn(
+					pageKey = bookmarkKey(),
+					fromOverview = true,
+					delta = delta,
+					validIndices = 1..stops.size,
+				)
+				if (resumed != null) {
+					if (focusPanel(resumed, recordBookmark = false)) return
+					// The target view cannot be focused yet; keep the bookmark for the next tap.
+					resumeBookmark.recordActive(bookmarkKey(), resumed)
+				}
+			}
 			val lastSlot = stops.size + 1
 			var next = index + delta
 			// Skip candidate stops whose camera is already on screen. The explicit overview /
@@ -736,6 +782,7 @@ internal class SpeechBubbleZoom(
 				next += delta
 			}
 			if (next < 0 || next > lastSlot) {
+				resumeBookmark.onPanelsCompleted()
 				if (index != lastSlot) restoreOverview()
 				setPanelIndex(0)
 				entering = delta
@@ -744,6 +791,7 @@ internal class SpeechBubbleZoom(
 				return
 			}
 			if (next == 0 || next == lastSlot) {
+				if (next == lastSlot) resumeBookmark.onPanelsCompleted()
 				restoreOverview {
 					setPanelIndex(next)
 					visible.mapNotNull { it.identity }.forEach { identity ->
@@ -757,9 +805,14 @@ internal class SpeechBubbleZoom(
 				}
 				return
 			}
+			focusPanel(next, recordBookmark = true)
+		}
+
+		private fun focusPanel(next: Int, recordBookmark: Boolean): Boolean {
 			val stop = stops[next - 1]
-			if (!stop.image.isReady || !stop.image.isShown) return
+			if (!stop.image.isReady || !stop.image.isShown) return false
 			setPanelIndex(next)
+			if (recordBookmark) recordPanelBookmark(next)
 			stop.identity?.let { progressByPage[it] = PanelProgress(stop.ordinal, completed = false) }
 			val maxScale = maxOf(restingStates[stop.image]?.maxScale ?: stop.image.maxScale, stop.targetScale)
 			val targets = ArrayList<Pair<SubsamplingScaleImageView, PanelRestingState>>(2)
@@ -776,6 +829,7 @@ internal class SpeechBubbleZoom(
 			)
 			focusedImage = stop.image
 			animateTargets(targets) {}
+			return true
 		}
 
 		private fun isNoOpStop(stop: PanelStop): Boolean {
@@ -1046,6 +1100,7 @@ internal class SpeechBubbleZoom(
 				return
 			}
 			val rtl = rightToLeft()
+			orderedRightToLeft = rtl
 			val orderedPages = (if (current.isNotEmpty()) current else visible)
 				.sortedBy { if (rtl) -it.fullBounds.centerX() else it.fullBounds.centerX() }
 			val rebuilt = ArrayList<PanelStop>()
@@ -1074,6 +1129,7 @@ internal class SpeechBubbleZoom(
 				index.coerceIn(0, stops.size + 1)
 			}
 			setPanelIndex(newIndex)
+			if (previousActive != null && newIndex in 1..stops.size) recordPanelBookmark(newIndex)
 			val activeStop = if (newIndex in 1..stops.size) stops[newIndex - 1] else null
 			val activeImage = activeStop?.image?.takeIf { it.isReady && it.isShown }
 			if (activeStop != null && activeImage != null) {
@@ -1095,6 +1151,8 @@ internal class SpeechBubbleZoom(
 			preScanJob = null
 			val generation = ++scanGeneration
 			val resetToken = panelResetGeneration
+			val rtl = rightToLeft()
+			orderedRightToLeft = rtl
 			job = scope.launch {
 				val images = current.mapTo(HashSet()) { it.image }
 				for (page in current) {
@@ -1125,7 +1183,6 @@ internal class SpeechBubbleZoom(
 				delay(160)
 				ensureActive()
 				val result = ArrayList<PanelStop>()
-				val rtl = rightToLeft()
 				val readingPages = pages()
 					.filter { it.image in images }
 					.sortedBy { if (rtl) -it.bounds.centerX() else it.bounds.centerX() }
@@ -1193,6 +1250,11 @@ internal class SpeechBubbleZoom(
 		}
 
 		override fun onPreDraw(): Boolean {
+			val currentDirection = rightToLeft()
+			if (orderedRightToLeft != null && orderedRightToLeft != currentDirection) {
+				invalidateOrdering()
+				return true
+			}
 			val current = pages()
 			val nextAttached = scanPages().map { it.image to it.identity }
 			val nextAttachedImages = nextAttached.mapTo(HashSet()) { it.first }
@@ -1203,6 +1265,7 @@ internal class SpeechBubbleZoom(
 			}
 			nextAttached.forEach { (image, _) -> attachExitListener(image) }
 			val nextSelection = activePages() ?: return true
+			resumeBookmark.onPageShown(nextSelection)
 			originalStates.entries.removeAll { (identity, state) ->
 				state.image.readerPageIdentity() != identity
 			}
@@ -1475,8 +1538,9 @@ internal class SpeechBubbleZoom(
 			val pixels = sources.sample(viewport, scale, w, h) ?: return null
 			val x = ((rawX - viewport.left) * scale).toInt()
 			val y = ((rawY - viewport.top) * scale).toInt()
+			val order = if (isRightToLeft()) BubbleOrder.RTL else BubbleOrder.LTR
 			val hit = withContext(Dispatchers.Default) {
-				GuidedPage(pixels, w, h).scan(BubbleOrder.LTR, { it.width < w * .92 && it.height < 1200 }, LetterBank())
+				GuidedPage(pixels, w, h).scan(order, { it.width < w * .92 && it.height < 1200 }, LetterBank())
 			}.firstOrNull { it.includes(x, y) } ?: return null
 			return Target(RectF(viewport).apply { offset(hit.x / scale, hit.y / scale) }, hit.bubble, scale)
 		}

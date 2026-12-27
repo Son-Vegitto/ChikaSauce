@@ -181,6 +181,8 @@ class ReaderActivity :
     private var isBubbleDismissTouch = false
     private var panelGuide: SpeechBubbleZoom.PanelGuide? = null
     private var bubbleGuide: SpeechBubbleZoom.Guide? = null
+    private var guideOrderKey: String? = null
+    private var guideOrderRightToLeft: Boolean? = null
     private var panelDetector: MlPanelDetector? = null
     private var panelDetectorLoadJob: Job? = null
     private lateinit var controlDelegate: ReaderControlDelegate
@@ -582,8 +584,8 @@ class ReaderActivity :
         }
         syncPanelStepping()
         syncBubbleStepping()
-        val manga = viewModel.getMangaOrNull()
-        bubbleGuide?.reset(viewModel.getCurrentState()?.chapterId, mode, manga?.tags)
+        bubbleGuide?.reset(viewModel.getCurrentState()?.chapterId, mode)
+        syncGuideOrdering(resetBubble = false)
         invalidateOptionsMenu()
         if (viewBinding.appbarTop.isVisible) {
             lifecycle.postDelayed(TimeUnit.SECONDS.toMillis(1), hideUiRunnable)
@@ -600,7 +602,10 @@ class ReaderActivity :
         return mode != null && mode != ReaderMode.WEBTOON && !readerManager.isEpub && !isPdf
     }
 
-    internal fun isGuidedSteppingActive(): Boolean = panelGuide != null || bubbleGuide != null
+    internal fun isGuidedSteppingActive(): Boolean =
+        bubbleZoom?.isEnabled == true ||
+            panelGuide?.isSteppingActive() == true ||
+            bubbleGuide?.isSteppingActive() == true
 
     private fun isBubbleSteppingAvailable(): Boolean {
         val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
@@ -670,9 +675,26 @@ class ReaderActivity :
                 viewBinding.timerControl.hide()
             },
         )
-        val manga = viewModel.getMangaOrNull()
-        guide.reset(viewModel.getCurrentState()?.chapterId, readerMode, manga?.tags)
+        guide.reset(viewModel.getCurrentState()?.chapterId, readerMode)
         bubbleGuide = guide
+    }
+
+    private fun syncGuideOrdering(title: String? = null, resetBubble: Boolean = true) {
+        val manga = viewModel.getMangaOrNull()
+        val rtl = isPanelReadingRightToLeft()
+        val key = manga?.let {
+            val tags = it.tags.map { tag -> tag.title.trim().lowercase() }.sorted().joinToString(",")
+            "${it.id}|${title ?: it.title}|$tags"
+        }
+        val keyChanged = key != null && guideOrderKey != key
+        val directionChanged = guideOrderRightToLeft != null && guideOrderRightToLeft != rtl
+        if (key != null) guideOrderKey = key
+        guideOrderRightToLeft = rtl
+        if (!keyChanged && !directionChanged) return
+        panelGuide?.invalidateOrdering()
+        if (resetBubble) {
+            bubbleGuide?.reset(viewModel.getCurrentState()?.chapterId, readerMode)
+        }
     }
 
     private fun closePanelDetector() {
@@ -716,6 +738,7 @@ class ReaderActivity :
         viewBinding.root,
         viewBinding.container,
         ::activeReaderPageIdentities,
+        ::isPanelReadingRightToLeft,
     ).also {
         onBackPressedDispatcher.addCallback(this, it)
         bubbleZoom = it
@@ -1448,9 +1471,9 @@ class ReaderActivity :
             syncBubbleStepping()
         }
         if (previous?.chapter?.id != uiState?.chapter?.id) {
-            val manga = viewModel.getMangaOrNull()
-            bubbleGuide?.reset(uiState?.chapter?.id, readerMode, manga?.tags)
+            bubbleGuide?.reset(uiState?.chapter?.id, readerMode)
         }
+        syncGuideOrdering(title = uiState?.mangaName)
         title = uiState?.mangaName ?: getString(R.string.loading_)
         viewBinding.infoBar.update(uiState)
         if (uiState == null) {

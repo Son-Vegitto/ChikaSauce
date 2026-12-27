@@ -113,6 +113,39 @@ class GuidedPageTest {
 	}
 
 	@Test
+	fun `bubble rows are read top to bottom and columns follow active direction`() {
+		val positions = listOf(
+			95 to 60,
+			285 to 60,
+			95 to 300,
+			285 to 300,
+		)
+		for (order in BubbleOrder.entries) {
+			val stops = scan(order) {
+				for ((x, y) in positions) {
+					color = Color.WHITE
+					fillOval(x - 36, y, 72, 110)
+					color = Color.BLACK
+					drawOval(x - 36, y, 72, 110)
+					drawString("OK", x - 15, y + 70)
+				}
+			}
+			assertEquals(order.name, 4, stops.size)
+			val expected = if (order == BubbleOrder.RTL) {
+				listOf(positions[1], positions[0], positions[3], positions[2])
+			} else {
+				positions
+			}
+			expected.forEachIndexed { i, (x, y) ->
+				assertTrue(
+					"${order.name} stop $i should contain ($x, $y)",
+					stops[i].includes(x, y + 55),
+				)
+			}
+		}
+	}
+
+	@Test
 	fun `offset captions that touch keep both words and omit the empty corners`() {
 		val stops = scan(BubbleOrder.RTL) {
 			color = Color.WHITE

@@ -45,6 +45,24 @@ class PanelPipelineTest {
 	}
 
 	@Test
+	fun `resolved reader panels are ordered by rows and active direction`() {
+		val topLeft = Panel(0f, 0f, 0.45f, 0.45f)
+		val topRight = Panel(0.55f, 0f, 1f, 0.45f)
+		val bottomLeft = Panel(0f, 0.55f, 0.45f, 1f)
+		val bottomRight = Panel(0.55f, 0.55f, 1f, 1f)
+		val shuffled = listOf(bottomRight, topLeft, bottomLeft, topRight)
+
+		assertEquals(
+			listOf(topLeft, topRight, bottomLeft, bottomRight),
+			PanelPipeline.resolveReaderPanels(shuffled, hasSpeechBubbles = true, rightToLeft = false),
+		)
+		assertEquals(
+			listOf(topRight, topLeft, bottomRight, bottomLeft),
+			PanelPipeline.resolveReaderPanels(shuffled, hasSpeechBubbles = true, rightToLeft = true),
+		)
+	}
+
+	@Test
 	fun `whole-page detections use reading-order quadrants`() {
 		assertEquals(
 			panelQuadrants(rightToLeft = true),
