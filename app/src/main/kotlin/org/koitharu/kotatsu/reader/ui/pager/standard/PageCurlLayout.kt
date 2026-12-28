@@ -53,6 +53,7 @@ class PageCurlLayout @JvmOverloads constructor(
 	private var animatingForward = true
 	private var animatingTarget = -1
 	private var animatingRightToLeft = false
+	private var animatorCompleting = false
 	private var curlProgress = 0f
 
 	fun bind(
@@ -74,6 +75,7 @@ class PageCurlLayout @JvmOverloads constructor(
 	fun cancelCurl() {
 		animator?.cancel()
 		animator = null
+		animatorCompleting = false
 		gestureTracker.reset()
 		pendingGesture = false
 		consumeGesture = false
@@ -84,7 +86,17 @@ class PageCurlLayout @JvmOverloads constructor(
 	}
 
 	fun startTurnTo(targetIndex: Int): Boolean {
-		if (animator != null || dragging || overlay?.isActive() == true) return false
+		if (animator != null) {
+			if (animatorCompleting) {
+				val target = animatingTarget
+				animator?.cancel()
+				animator = null
+				finishTurn(target)
+			} else {
+				cancelCurl()
+			}
+		}
+		if (dragging || overlay?.isActive() == true) return false
 		if (!canCurl()) return false
 		val pager = pager ?: return false
 		val current = pager.currentItem
@@ -120,17 +132,25 @@ class PageCurlLayout @JvmOverloads constructor(
 		val pager = pager ?: return false
 		if (animator != null || dragging || overlay?.isActive() == true) {
 			// A turn in flight owns the gesture until it settles.
-			if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-				cancelCurl()
-				return false
-			}
-			if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-				if (animator == null) {
-					dragging = false
-					overlay?.clear()
+			if (ev.actionMasked != MotionEvent.ACTION_DOWN) {
+				if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+					if (animator == null) {
+						dragging = false
+						overlay?.clear()
+					}
 				}
+				return true
 			}
-			return true
+			// A new touch settles the previous turn instead of dropping it or letting the pager
+			// fall back to its default slide. Then track this new gesture normally below.
+			if (animator != null && animatorCompleting) {
+				val target = animatingTarget
+				animator?.cancel()
+				animator = null
+				finishTurn(target)
+			} else {
+				cancelCurl()
+			}
 		}
 		when (ev.actionMasked) {
 			MotionEvent.ACTION_DOWN -> {
@@ -162,7 +182,10 @@ class PageCurlLayout @JvmOverloads constructor(
 					}
 
 					PageCurlGestureDecision.START_CURL -> {
-						if (startCurlAt(pager, ev.x)) return true
+						// Use the gesture delta, never the absolute pointer position: absolute x changes
+						// the detected direction and makes the curl jump from a bogus initial progress.
+						val dragX = gestureTracker.dragX(ev.x)
+						if (startCurlAt(pager, dragX)) return true
 						gestureTracker.reset()
 						recycleVelocity()
 						return false
@@ -208,7 +231,8 @@ class PageCurlLayout @JvmOverloads constructor(
 					if (gestureTracker.move(ev.x, ev.y) == PageCurlGestureDecision.START_CURL) {
 						pendingGesture = false
 						val pager = pager
-						if (pager == null || !startCurlAt(pager, ev.x)) {
+						val dragX = gestureTracker.dragX(ev.x)
+						if (pager == null || !startCurlAt(pager, dragX)) {
 							consumeGesture = true
 							gestureTracker.reset()
 							recycleVelocity()
@@ -372,6 +396,7 @@ class PageCurlLayout @JvmOverloads constructor(
 
 	private fun animateProgress(target: Float, duration: Long, onEnd: () -> Unit) {
 		animator?.cancel()
+		animatorCompleting = target > 0.5f
 		val animator = ValueAnimator.ofFloat(curlProgress, target).apply {
 			this.duration = duration
 			interpolator = DecelerateInterpolator()
@@ -409,6 +434,7 @@ class PageCurlLayout @JvmOverloads constructor(
 		dragging = false
 		pendingGesture = false
 		consumeGesture = false
+		animatorCompleting = false
 		gestureTracker.reset()
 	}
 
