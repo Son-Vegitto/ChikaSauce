@@ -164,7 +164,6 @@ internal class SpeechBubbleZoom(
 		private var enteredAt = 0L
 		private var chapter: Long? = null
 		private var memory = LetterBank()
-		private var mode: ReaderMode? = null
 		private var orderedRightToLeft: Boolean? = null
 
 		init {
@@ -202,10 +201,23 @@ internal class SpeechBubbleZoom(
 				memory = LetterBank()
 			}
 			chapter = id
-			mode = readerMode
-			orderedRightToLeft = isRightToLeft()
+			val rtl = isRightToLeft()
+			orderedRightToLeft = rtl
+			updateDockDirection(rtl)
+			visible = emptyList()
+			job?.cancel()
+			job = null
+			pendingMove = 0
+			entering = 0
+			enteredAt = 0L
+			stops = emptyList()
+			overview()
+			root.invalidate()
+		}
+
+		private fun updateDockDirection(rtl: Boolean) {
 			// Right-to-left pages move forward with the left arrow.
-			val forward = if (readerMode == ReaderMode.REVERSED) -1 else 1
+			val forward = if (rtl) -1 else 1
 			dock?.previous?.setOnClickListener {
 				it.hapticFeedback(HapticEffect.BUBBLE_POP)
 				move(-forward)
@@ -214,15 +226,8 @@ internal class SpeechBubbleZoom(
 				it.hapticFeedback(HapticEffect.BUBBLE_POP)
 				move(forward)
 			}
-			dock?.previous?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_next else R.string.guided_previous)
-			dock?.next?.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_previous else R.string.guided_next)
-			visible = emptyList()
-			job?.cancel()
-			job = null
-			pendingMove = 0
-			stops = emptyList()
-			overview()
-			root.invalidate()
+			dock?.previous?.setContentDescriptionAndTooltip(if (forward < 0) R.string.guided_next else R.string.guided_previous)
+			dock?.next?.setContentDescriptionAndTooltip(if (forward < 0) R.string.guided_previous else R.string.guided_next)
 		}
 
 		fun isSteppingActive(): Boolean = (index in 1..stops.size && isEnabled) || pendingMove != 0
@@ -350,6 +355,7 @@ internal class SpeechBubbleZoom(
 				entering = 0
 				enteredAt = 0L
 				dismiss()
+				updateDockDirection(direction)
 				updatePositionButton()
 			}
 			orderedRightToLeft = direction

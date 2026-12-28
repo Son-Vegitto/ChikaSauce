@@ -439,8 +439,19 @@ class ReaderPageImageView @JvmOverloads constructor(
 	private fun isAtDefaultScale(): Boolean =
 		isReady && defaultScale > 0f && scale <= defaultScale + SCALE_EPSILON
 
+	/**
+	 * True while SSIV is animating or the user is still dragging/pinching. In that state the live
+	 * camera can briefly sit within the default-scale epsilon while its center is already moving;
+	 * normalizing it would cancel the gesture or the tap-up double-tap zoom animation.
+	 */
+	private fun hasActiveLibraryInteraction(): Boolean =
+		animField?.get(this) != null ||
+			isQuickScalingField?.getBoolean(this) == true ||
+			isZoomingField?.getBoolean(this) == true ||
+			isPanningField?.getBoolean(this) == true
+
 	private fun normalizeDefaultViewport() {
-		if (!isAtDefaultScale()) return
+		if (!isAtDefaultScale() || hasActiveLibraryInteraction()) return
 		val expected = expectedDefaultCamera() ?: return
 		val currentCenter = getCenter() ?: return
 		if (
