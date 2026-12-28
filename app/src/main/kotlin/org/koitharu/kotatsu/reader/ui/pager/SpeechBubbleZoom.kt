@@ -847,18 +847,20 @@ internal class SpeechBubbleZoom(
 				}
 				return
 			}
-			val resumed = if (index == 0) {
-				resumeBookmark.consumeForPageTurn(
+			if (index == 0) {
+				val resumed = resumeBookmark.consumeForPageTurn(
 					pageKey = bookmarkKey(),
 					fromOverview = true,
 					delta = delta,
 					validIndices = 1..stops.size,
 				)
-			} else {
-				null
+				if (resumed != null) {
+					focusPanel(resumed)
+					return
+				}
 			}
 			val lastSlot = stops.size + 1
-			var next = (resumed ?: index) + delta
+			var next = index + delta
 			// Skip candidate stops whose camera is already on screen. The explicit overview /
 			// end slots (0 and lastSlot) are always kept so zooming fully out still works.
 			while (next in 1..stops.size && isNoOpStop(stops[next - 1])) {
@@ -874,7 +876,6 @@ internal class SpeechBubbleZoom(
 				return
 			}
 			if (next == 0 || next == lastSlot) {
-				if (next == lastSlot) resumeBookmark.onPanelsCompleted()
 				restoreOverview {
 					setPanelIndex(next)
 					visible.mapNotNull { it.identity }.forEach { identity ->
@@ -888,10 +889,7 @@ internal class SpeechBubbleZoom(
 				}
 				return
 			}
-			if (!focusPanel(next) && resumed != null) {
-				// The target view cannot be focused yet; keep the consumed bookmark for the next tap.
-				resumeBookmark.recordActive(bookmarkKey(), resumed)
-			}
+			focusPanel(next)
 		}
 
 		private fun focusPanel(next: Int): Boolean {

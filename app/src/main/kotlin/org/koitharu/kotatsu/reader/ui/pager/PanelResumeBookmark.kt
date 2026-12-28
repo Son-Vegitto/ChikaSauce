@@ -5,8 +5,8 @@ package org.koitharu.kotatsu.reader.ui.pager
  *
  * The bookmark is intentionally tiny and platform-free so its invariants can be unit tested:
  * - it survives zooming out to the full-page viewport;
- * - a single-step page-turn tap from overview consumes it once to resume stepping;
- * - page changes and leaving the panel sequence at its end clear it;
+ * - a single-step page-turn tap from overview resumes the remembered panel while keeping it;
+ * - page changes, disabling panel stepping, and out-of-bounds panel lists clear it;
  * - it is only used by panel stepping, never by sequential bubble stepping.
  */
 internal class PanelResumeBookmark<K : Any> {
@@ -39,8 +39,12 @@ internal class PanelResumeBookmark<K : Any> {
 			return null
 		}
 		val index = lastActivePanelIndex ?: return null
-		clear()
-		return index.takeIf { it in validIndices }
+		if (index !in validIndices) {
+			clear()
+			return null
+		}
+		// Keep the bookmark alive so repeated zoom-out/resume cycles return to the active panel.
+		return index
 	}
 
 	fun onPanelsCompleted() = clear()
