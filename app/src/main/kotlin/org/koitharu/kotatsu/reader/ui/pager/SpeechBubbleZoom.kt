@@ -847,21 +847,18 @@ internal class SpeechBubbleZoom(
 				}
 				return
 			}
-			if (index == 0) {
-				val resumed = resumeBookmark.consumeForPageTurn(
+			val resumed = if (index == 0) {
+				resumeBookmark.consumeForPageTurn(
 					pageKey = bookmarkKey(),
 					fromOverview = true,
 					delta = delta,
 					validIndices = 1..stops.size,
 				)
-				if (resumed != null) {
-					if (focusPanel(resumed, recordBookmark = true)) return
-					// The target view cannot be focused yet; keep the bookmark for the next tap.
-					resumeBookmark.recordActive(bookmarkKey(), resumed)
-				}
+			} else {
+				null
 			}
 			val lastSlot = stops.size + 1
-			var next = index + delta
+			var next = (resumed ?: index) + delta
 			// Skip candidate stops whose camera is already on screen. The explicit overview /
 			// end slots (0 and lastSlot) are always kept so zooming fully out still works.
 			while (next in 1..stops.size && isNoOpStop(stops[next - 1])) {
@@ -891,14 +888,16 @@ internal class SpeechBubbleZoom(
 				}
 				return
 			}
-			focusPanel(next, recordBookmark = true)
+			if (!focusPanel(next) && resumed != null) {
+				// The target view cannot be focused yet; keep the consumed bookmark for the next tap.
+				resumeBookmark.recordActive(bookmarkKey(), resumed)
+			}
 		}
 
-		private fun focusPanel(next: Int, recordBookmark: Boolean): Boolean {
+		private fun focusPanel(next: Int): Boolean {
 			val stop = stops[next - 1]
 			if (!stop.image.isReady || !stop.image.isShown) return false
 			setPanelIndex(next)
-			if (recordBookmark) recordPanelBookmark(next)
 			stop.identity?.let { progressByPage[it] = PanelProgress(stop.ordinal, completed = false) }
 			val maxScale = maxOf(restingStates[stop.image]?.maxScale ?: stop.image.maxScale, stop.targetScale)
 			val targets = ArrayList<Pair<SubsamplingScaleImageView, PanelRestingState>>(2)

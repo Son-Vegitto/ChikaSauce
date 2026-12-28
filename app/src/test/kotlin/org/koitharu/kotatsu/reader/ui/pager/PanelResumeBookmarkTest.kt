@@ -6,8 +6,45 @@ import org.junit.Test
 
 class PanelResumeBookmarkTest {
 
+	/** Mirrors PanelGuide.move: a stored bookmark is a starting slot, then the step delta applies. */
+	private class PanelStepSimulator(private val valid: IntRange) {
+		val bookmark = PanelResumeBookmark<String>()
+		var index = 0
+
+		fun enterPanel(panel: Int) {
+			index = panel
+			bookmark.recordActive(PAGE, panel)
+		}
+
+		fun zoomOutToFullPage() {
+			// Zoom-out resets the viewport slot to overview but must keep the bookmark.
+			index = 0
+		}
+
+		fun step(delta: Int): Int {
+			val resumed = if (index == 0) {
+				bookmark.consumeForPageTurn(
+					pageKey = PAGE,
+					fromOverview = true,
+					delta = delta,
+					validIndices = valid,
+				)
+			} else {
+				null
+			}
+			val next = (resumed ?: index) + delta
+			index = if (next in valid) next else 0
+			if (next in valid) bookmark.recordActive(PAGE, next)
+			return next
+		}
+
+		companion object {
+			const val PAGE = "page-1"
+		}
+	}
+
 	@Test
-	fun `zoom out keeps the last panel and forward or backward page turn resumes it repeatedly`() {
+	fun `zoom out keeps the last panel and forward or backward page turn resumes it once`() {
 		for (delta in listOf(1, -1)) {
 			val bookmark = PanelResumeBookmark<String>()
 			bookmark.recordActive("page-1", index = 3)
@@ -23,10 +60,8 @@ class PanelResumeBookmarkTest {
 					validIndices = 1..5,
 				),
 			)
-			// Resuming keeps the bookmark so another zoom-out resumes from the same/latest panel.
-			assertEquals(3, bookmark.lastActivePanelIndex)
-			assertEquals(
-				3,
+			assertNull(bookmark.lastActivePanelIndex)
+			assertNull(
 				bookmark.consumeForPageTurn(
 					pageKey = "page-1",
 					fromOverview = true,
@@ -47,22 +82,53 @@ class PanelResumeBookmarkTest {
 		assertEquals(2, bookmark.lastActivePanelIndex)
 
 		assertEquals(2, bookmark.consumeForPageTurn("page-1", fromOverview = true, delta = 1, validIndices = 1..5))
-		assertEquals(2, bookmark.lastActivePanelIndex)
+		assertNull(bookmark.lastActivePanelIndex)
 	}
 
 	@Test
-	fun `repeated zoom-out and resume cycles keep the latest panel on the same page`() {
-		val bookmark = PanelResumeBookmark<String>()
-		bookmark.recordActive("page-1", index = 2)
-		assertEquals(2, bookmark.consumeForPageTurn("page-1", true, 1, 1..5))
-		bookmark.recordActive("page-1", index = 4)
+	fun `panel one zoom out two zoom out three flow advances from the latest panel`() {
+		val simulator = PanelStepSimulator(1..5)
 
-		assertEquals(4, bookmark.consumeForPageTurn("page-1", true, -1, 1..5))
-		assertEquals(4, bookmark.lastActivePanelIndex)
-		bookmark.recordActive("page-1", index = 5)
+		simulator.enterPanel(1)
+		simulator.zoomOutToFullPage()
+		assertEquals(1, simulator.bookmark.lastActivePanelIndex)
 
-		assertEquals(5, bookmark.consumeForPageTurn("page-1", true, 1, 1..5))
-		assertEquals(5, bookmark.lastActivePanelIndex)
+		assertEquals(2, simulator.step(delta = 1))
+		assertEquals(2, simulator.index)
+		assertEquals(2, simulator.bookmark.lastActivePanelIndex)
+
+		simulator.zoomOutToFullPage()
+		assertEquals(2, simulator.bookmark.lastActivePanelIndex)
+
+		assertEquals(3, simulator.step(delta = 1))
+		assertEquals(3, simulator.index)
+		// Subsequent taps step normally from panel 3 instead of re-consuming an older bookmark.
+		assertEquals(4, simulator.step(delta = 1))
+	}
+
+	@Test
+	fun `reverse stepping from overview advances backward from the latest panel`() {
+		val simulator = PanelStepSimulator(1..5)
+
+		simulator.enterPanel(3)
+		simulator.zoomOutToFullPage()
+		assertEquals(2, simulator.step(delta = -1))
+		assertEquals(2, simulator.bookmark.lastActivePanelIndex)
+
+		simulator.zoomOutToFullPage()
+		assertEquals(1, simulator.step(delta = -1))
+		assertEquals(1, simulator.bookmark.lastActivePanelIndex)
+	}
+
+	@Test
+	fun `advancing past the final panel clears the consumed bookmark`() {
+		val simulator = PanelStepSimulator(1..5)
+
+		simulator.enterPanel(5)
+		simulator.zoomOutToFullPage()
+		// Resuming from the last panel advances into the completed/page-turn slot.
+		assertEquals(6, simulator.step(delta = 1))
+		assertNull(simulator.bookmark.lastActivePanelIndex)
 	}
 
 	@Test
@@ -86,7 +152,7 @@ class PanelResumeBookmarkTest {
 		bookmark.recordActive("page-2", index = 2)
 
 		assertEquals(2, bookmark.consumeForPageTurn("page-2", fromOverview = true, delta = -1, validIndices = 1..5))
-		assertEquals(2, bookmark.lastActivePanelIndex)
+		assertNull(bookmark.lastActivePanelIndex)
 	}
 
 	@Test
