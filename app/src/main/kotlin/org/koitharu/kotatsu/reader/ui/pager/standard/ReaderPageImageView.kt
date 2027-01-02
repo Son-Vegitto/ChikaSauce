@@ -29,6 +29,31 @@ class ReaderPageImageView @JvmOverloads constructor(
 	private var cameraRequestVersion = 0L
 	private var handlingPanelExit = false
 	private val animField = field("anim")
+	private val animOriginField = try {
+		Class.forName("com.davemorrissey.labs.subscaleview.internal.Anim")
+			.getDeclaredField("origin").apply { isAccessible = true }
+	} catch (_: Exception) {
+		null
+	}
+	private val animScaleEndField = try {
+		Class.forName("com.davemorrissey.labs.subscaleview.internal.Anim")
+			.getDeclaredField("scaleEnd").apply { isAccessible = true }
+	} catch (_: Exception) {
+		null
+	}
+	private val animCenterEndField = try {
+		Class.forName("com.davemorrissey.labs.subscaleview.internal.Anim")
+			.getDeclaredField("sCenterEnd").apply { isAccessible = true }
+	} catch (_: Exception) {
+		null
+	}
+	private val preDrawMethod = try {
+		SubsamplingScaleImageView::class.java.getDeclaredMethod("preDraw").apply {
+			isAccessible = true
+		}
+	} catch (_: Exception) {
+		null
+	}
 	private val pendingScaleField = field("pendingScale")
 	private val pendingCenterField = field("sPendingCenter")
 	private val touchEventDelegateField = field("touchEventDelegate")
@@ -245,6 +270,9 @@ class ReaderPageImageView @JvmOverloads constructor(
 	}
 
 	override fun onTouchEvent(event: MotionEvent): Boolean {
+		if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+			finishDoubleTapZoomAnimationForTouch()
+		}
 		if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
 			// A cancelled quick-scale gesture never starts the predicted double-tap zoom.
 			pendingDoubleTapZoomOut = false
@@ -391,6 +419,50 @@ class ReaderPageImageView @JvmOverloads constructor(
 			max > 0f -> minOf(max, scale)
 			min > 0f -> maxOf(min, scale)
 			else -> scale
+		}
+	}
+
+	/**
+	 * SSIV ignores every touch while a non-interruptible double-tap animation runs. A gesture that
+	 * starts during that animation therefore loses its first tap (or only its second one), which
+	 * desynchronizes SSIV's detector from the reader's tap detector across later double taps.
+	 * Finish the old zoom when the next gesture starts so every touch reaches SSIV normally.
+	 */
+	private fun finishDoubleTapZoomAnimationForTouch() {
+		if (guidedPanelActive || guidedTransitionRunning) return
+		val animation = animField?.get(this) ?: return
+		val origin = animOriginField?.let { runCatching { it.getInt(animation) }.getOrNull() } ?: return
+		if (origin != ORIGIN_DOUBLE_TAP_ZOOM) return
+		val targetScale = animScaleEndField?.let {
+			runCatching { it.getFloat(animation) }.getOrNull()
+		} ?: return
+		val targetCenter = animCenterEndField?.let {
+			runCatching { it.get(animation) as? PointF }.getOrNull()
+		} ?: return
+		val isZoomOutToDefault = targetScale <= defaultScale + SCALE_EPSILON && targetScale < scale
+		if (isZoomOutToDefault) {
+			exitPanelModeToDefaultViewport()
+		} else {
+			settleInteraction()
+			pendingDoubleTapZoomOut = false
+			val boundedScale = boundScale(targetScale)
+			hasPendingCamera = true
+			cameraRequestVersion++
+			cameraScale = boundedScale
+			cameraCenter = PointF(targetCenter)
+			setScaleAndCenter(boundedScale, PointF(targetCenter))
+		}
+		applyPendingCameraImmediately()
+	}
+
+	private fun applyPendingCameraImmediately() {
+		val method = preDrawMethod ?: return
+		runCatching { method.invoke(this) }
+		if (pendingScaleField?.get(this) != null) return
+		val actualScale = scale
+		val actualCenter = getCenter()
+		if (isReady && actualScale > 0f && actualCenter != null) {
+			recordActualCamera(actualScale, actualCenter)
 		}
 	}
 
